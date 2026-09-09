@@ -1,5 +1,11 @@
 # Agent workspaces and loops
 
+## TODO
+
+- [ ] Rename this folder `agents` -> agent-harnesses
+- [ ] post ai-hero-crash-course: reconsolidate all our learnings (skills,etc)
+- [ ] create `codex/`
+
 I consolidating and researching my agentic development workflow. I currently
 use:
 
@@ -38,12 +44,7 @@ Specific info for each agent
 - [x] [OpenClaw](./openclaw/README.md) - deprecated
 - [OpenCode](./opencode/README.md)
 - [ ] [Codex](./codex/README.md)
-- [x] [Claude](./claude/README.md) - deprecated
-
-## TODO
-
-- [ ] migrate from openclaw to hermes
-- [ ] create `claude/` and `codex/`
+- [x] [Claude](./claude/README.md) - mid crash-course
 
 ## References
 
