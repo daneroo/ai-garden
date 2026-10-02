@@ -5,8 +5,9 @@ Multi-project AI experimentation repository.
 ## Active Work
 
 - **bun-one/**: Primary Bun/TypeScript monorepo (see bun-one/CLAUDE.md)
-- **prosodio**: Consolidation done; nested repo at `prosodio/` (gitignored). Live
-  tracker moved to `prosodio/thoughts/`.
+- **prosodio**: Consolidation done; nested repo at `prosodio/` (gitignored),
+  published as `daneroo/prosodio`. Tracker: GitHub Issues on that repo; idea
+  inbox in `prosodio/thoughts/BACKLOG.md`.
 
 ## Planning Documents
 
