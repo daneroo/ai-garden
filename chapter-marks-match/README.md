@@ -1,5 +1,9 @@
 # Chapter Marks Matching
 
+For missing chapter markers, follow [Prosodio’s chapter recovery guide](https://github.com/daneroo/prosodio/blob/main/thoughts/research/chapter-mark-recovery.md).
+It uses EPUB–VTT alignment and pauses in the M4B to rebuild the chapter list.
+The scripts below check existing markers.
+
 What a disaster. Tried using bun -> useless config files: `tsconfig.json`, `eslint.config.mjs`
 
 - First with Cursor

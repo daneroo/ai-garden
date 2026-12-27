@@ -142,5 +142,7 @@ for f in *.mp3; do printf "%-30s " "$f"; ffprobe -v error -show_entries format=d
 
 ## Set Chapter Marks (Whisper+Audiobookshelf)
 
-- use whisper to get `.vtt file` (after encoding to `.m4b`)
-- edit chapter marks in Audiobookshelf
+After encoding the M4B, transcribe that recording with Whisper to get the VTT.
+Follow [Prosodio’s chapter recovery guide](https://github.com/daneroo/prosodio/blob/main/thoughts/research/chapter-mark-recovery.md)
+to match the EPUB headings to the narration, update Audiobookshelf’s
+`metadata.json`, and verify the embedded chapter marks.
