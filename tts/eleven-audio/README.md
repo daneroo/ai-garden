@@ -17,6 +17,13 @@ audio output capture
   - Leave a title Page; make the title/author readable at the beginning
   - Remove unwanted "chapters"
   - Remove unreferenced images (report)
+  - Remove endnotes at the end of each chapter, and note numbers in the text
+    - Search & Replace, mode Regex, All text files, empty replacement
+    - Patterns are from Broken China (Polity); check the markup of other books
+    - Endnotes: `(?s)<section[^>]*class="notesSet".*?</section>`
+    - Note numbers:
+      `<sup><a [^>]*epub:type="noteref"[^>]*>[^<]*</a></sup>`
+    - Then remove the dead "Notes" entries from the Table of Contents
   - Save and upload to Eleven Reader
   - Convention rename to _title_-Trimmed.epub
 
@@ -25,8 +32,10 @@ audio output capture
 **Working Dir**: `/Volumes/Space/Staging/ElevenReader-Captured-Audio`
 
 - Upload the _X_-Trimmed.epub to ElevenReader (before any docker steps)
-- Port 3000 must be free: stop prosodio bookplayer (`bun`, listens on 3000)
-  - check: `lsof -nP -iTCP:3000 -sTCP:LISTEN`
+- Webtop is on host port 3010 (container port stays 3000), so prosodio
+  bookplayer can keep running on 3000
+  - check it is free: `lsof -nP -iTCP:3010 -sTCP:LISTEN`
+  - bound on all interfaces on purpose (used remotely from the LAN); no password
 - Record playback to .mp3 (see below)
   - Before starting capture: pick voice (Will), playback speed 1.0x (not 1.3x)
   - Hide the text display (playback more stable)
@@ -49,13 +58,13 @@ docker rm -fv audio_ripper 2>/dev/null
 docker run -d \
   --name audio_ripper \
   --security-opt seccomp=unconfined \
-  -p 3000:3000 \
+  -p 3010:3000 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   --shm-size="1gb" \
   linuxserver/webtop:ubuntu-xfce  
 
 # Open Desktop (webtop)
-open http://localhost:3000
+open http://localhost:3010
 
 # install packages
 docker exec -it -u 0 audio_ripper bash -c "apt update && apt install -y ffmpeg lame pulseaudio-utils"
@@ -81,7 +90,7 @@ docker exec -u abc -e PULSE_SERVER=unix:/config/.XDG/pulse/native audio_ripper p
 ## - Auth to ElevenReader 
 ##   - Select Book - Position playback
 ##   - Mute the "Outer" Browser tab (optional)
-open http://localhost:3000/
+open http://localhost:3010/
 
 # Start the capture listener
 ## TODO: Use a timestamp in the filename?
@@ -111,6 +120,8 @@ while true; do date +%H:%M; docker cp audio_ripper:/config/recording.mp3 . ; ffm
 # Book over: Ctrl-C capture (top), final copy-out (bottom), keep a raw copy
 docker cp audio_ripper:/config/recording.mp3 . ; ffmpeg -i ./recording.mp3 2>&1 | grep Duration
 cp -p recording.mp3 <title>-raw.mp3
+## all three must match before trimming / removing the container
+docker exec audio_ripper sha256sum /config/recording.mp3; shasum -a 256 recording.mp3 <title>-raw.mp3
 
 # Find trim points: first silence_end (start), last silence_start (end)
 ## -copyts keeps END timestamps absolute (seconds into the file)
@@ -119,6 +130,11 @@ echo START; ffmpeg -t 120 -i <title>-raw.mp3 -af silencedetect=noise=-60dB:d=1 -
 
 # Trim (pad ~0.5s before, ~1s after), then listen to both ends vs the epub
 ffmpeg -ss 00:00:04.200 -to 06:48:31.000 -i <title>-raw.mp3 -c copy <title>.mp3
+
+# Listen to both ends
+## ffplay has no -sseof: for the end, use -ss with (duration - 20s)
+ffplay -nodisp -autoexit -t 15 <title>.mp3
+ffplay -nodisp -autoexit -ss 06:48:06 <title>.mp3
 
 # Durations
 for f in *.mp3; do printf "%-30s " "$f"; ffprobe -v error -show_entries format=duration -sexagesimal -of default=nw=1:nk=1 "$f"; done
