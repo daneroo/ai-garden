@@ -1,198 +1,155 @@
 # T3 Code
 
-One T3 setup across galois, abel, gauss, hardy, omoxy and shannon, plus the
-phone. Each machine runs the T3 service; each app connects to all of them.
+One app and one server on each machine. Any screen, phone included, can follow
+any thread.
 
-- Site and docs: <https://t3.codes/docs>
-- Source and releases: <https://github.com/pingdotgg/t3code>
-- Computer use (desktop control) per host:
-  [`computer-use.md`](./computer-use.md)
+## Status (2026-12-28)
+
+- All six machines on 0.1.18
+- All apps and the phone paired with all servers
+- All SSH checks pass
 
 ## TODO
 
-- [ ] Agree what each machine should look like (abel, set up by hand on 2026-12-28,
-      is the happy path), and have `check.ts` check it
-      and print the commands that fix it. Open: do laptops (hardy, abel) run the
-      service?
-- [ ] `check.ts`: pairings (which app is paired with which server, expiry), and
-      commands to pair what is missing
-- [ ] `check.ts`: links. First decide who links to whom, and with what access
-- [ ] `check.ts`: short output by default, everything with `-v`
-- [ ] Reboot test: each service comes back with nobody logged in
-- [ ] Decide: close the service to the home network, Tailscale only? Today both
-      can reach it, and a pairing code is the only lock
-- [ ] Shared agent instructions, skills and MCP servers on every machine
-- [ ] Browser on the Linux machines (`sudo t3 browser setup`), with a dedicated
-      agent profile and accounts
-- [ ] Maybe: shared server defaults through `policy.json`
-- [ ] Stretch: move this to `omarchy-garden`, next to its other reconcile loops
-      (same idea as `reconfig` in `~/.dotfiles` for macOS): declare the state,
-      show the difference, apply it
+- [ ] Should the laptops (abel, hardy) keep a server?
+- [ ] Reboot test: server is back with nobody logged in
+- [ ] Close port 3773 to the home network?
+- [ ] `check.ts`: pairings, then delete the three old `.py` files
+- [ ] `check.ts`: print the commands that fix things, later run them
+- [ ] `check.ts`: short output, `-v` for all
+- [ ] Links between servers: which ones?
+- [ ] Same instructions, skills and MCP servers everywhere
+- [ ] Browser for agents on Linux
+- [ ] Keep this here, or move it to `omarchy-garden`?
 
 ## Usage
 
-### Check everything
-
-From galois:
+From galois. Changes nothing:
 
 ```sh
-bun agents/t3/check.ts               # or: | gum format
+bun agents/t3/check.ts
 ```
 
-It changes nothing.
-
-- SSH access: who can log in to whom, checked against the rules at the top of the
-  script. galois goes out only; nobody's key gets in. Exit code 1 if a rule fails
-- T3: a report, not a check. App and server versions, where they are, and what
-  started the server
-
-### Update
-
-- All at once: in an app, "Update this app and N providers" and "Update N
-  servers". Then run `check.ts`
-- One machine: the app with its own button, the service with
-  `t3 update --channel stable --yes`
-- Restart only: `t3 service restart` on the machine
-- Roll back: `t3 update <version> --allow-downgrade`
-- A restart cuts off any turn that is running. Update when threads are idle
-
-### Pair an app with a server
-
-- On the server: `t3 pair --label <client>-app --ttl 15m`
-- In the app: Environments > add > Remote Link, and paste the pairing URL
-- Change the host in that URL: `127.0.0.1` for the app's own machine, the
-  server's Tailscale IP for any other
-- Never paste a pairing URL into a chat. If you did:
-  `t3 auth pairing list`, then `t3 auth pairing revoke <id>`
+- Update: in an app, "Update this app and N providers", then "Update N servers".
+  Wait until no thread is running ([more](#updates))
+- Pair: on the server, `t3 pair --label <client>-app --ttl 15m`, then add the
+  URL in the app ([steps](#pairing), [phone](#phone))
 
 ## Setup
 
-Add a machine:
+1. Join Tailscale, exchange SSH keys, add it to `GROUP` in `check.ts`
+2. Install the app: Omarchy > Install > AI > T3 Code (galois: brew `t3-code`)
+3. Close the app, run `t3 up --lan --no-connect` (never `--yes`)
+4. Open the app, click "Turn off and open"
+5. Pair its app with every server, and every app and the phone with its server
+6. Add a project, run `check.ts`
 
-1. Exchange SSH keys with the others, and add it to `GROUP` in `check.ts`
-2. Install or update the app (Omarchy: Install > AI > T3 Code)
-3. With the app closed, install the service: `t3 up --lan --no-connect`
-4. Open the app and choose "Turn off and open"
-5. Pair its app with every server, and every app with its server
-6. Run `check.ts`
+## Details
 
-## Context
+Reference. Look things up here, no need to read it through.
 
-### Goal
+### SSH rules
 
-One AI dev environment: several screens, several machines, several agents.
+- galois goes out only. No `authorized_keys`. Password SSH into galois is
+  intended and stays.
+- abel, gauss, hardy, omoxy and shannon accept galois's key and each other's,
+  nothing else, and no password login.
+- The script logs in from galois and compares keys for the other directions.
+- Exit code 1 from `check.ts` means one of these failed. T3 is only reported.
 
-- Start a task on one machine, follow it from the phone, resume it anywhere
-- A new thread on any agent (Claude, Codex) gets the same instructions, tools
-  and browser
-- Adding or replacing a machine takes one pass through [Setup](#setup)
+### Updates
 
-### Decisions
+- Use the app's update button. Omarchy system updates skip T3.
+- Over SSH on Omarchy, close the app, load the desktop session variables from
+  `systemctl --user show-environment`, then run
+  `omarchy-install-ai-t3-code stable --no-launch`.
+- Update one service with `t3 update --channel stable --yes`.
+- Restart the same version with `t3 service restart`.
+- Roll back the service with `t3 update <version> --allow-downgrade`.
+- Run `check.ts` again. Downloads can be ahead of the running server.
+  If the service still lags, use `t3 service install` to match the app.
+  Check `~/.t3/userdata/logs/boot-service.log` if it fails.
 
-- Tailscale only, no T3 Connect. Its free tier covers 3 machines and we have 6,
-  and it lets machines be reached from the internet. Its one advantage, no
-  pairing per device, matters less now that pairings renew by themselves
-- Every machine is both a server and a client
-- Agent logins stay per machine. Do not copy OAuth files: refresh tokens rotate
-- Browser logins stay per machine too. Do not sync browser profiles
+### Pairing
+
+1. On the server: `t3 pair --label <client>-app --ttl 15m`. One code per app.
+2. In the URL, replace the LAN address with the server's Tailscale IP, or with
+   `127.0.0.1` for its own app.
+3. In the app: Environments > add > Remote Link, and paste the URL.
+4. On the server, `t3 auth session list` shows the new label. Go by the last
+   connected time: `connected` always says false there.
+
+- Several to pair: finish one screen before going to the next.
+- From galois, without copying: create the code over SSH, then open
+  `t3code://pair?pairingUrl=<urlencoded>` on the client with its desktop session
+  variables. Someone must still click there.
+- Keep pairing codes and URLs out of chat. If one leaks, run
+  `t3 auth pairing list` then `t3 auth pairing revoke <id>` on the server.
+
+### Phone
+
+MagicDNS is off on the phone. Run this on the server and scan the QR code in
+Remote Link. If `tailscale` is missing from PATH, substitute the server's
+Tailscale IP for `$(tailscale ip -4)`.
+
+```sh
+t3 auth pairing create --label pixel9 --ttl 15m \
+  --base-url "http://$(tailscale ip -4):3773" --json |
+  jq -r .pairUrl | tee /dev/tty | qrencode -t ANSIUTF8
+```
 
 ### How it fits together
 
-- App and service are two separate copies of T3 with separate updates. The app's
-  button updates the app and the `t3` command; `t3 update` updates the service
-- Omarchy (or brew on galois) installs only the app. The service comes from
-  `t3 up`
-- A server can be started by the service, by the app, or by another machine's app
-  over SSH. We want the service
-- Connect with Remote Link, not SSH. Over SSH, the app uses a server that is
-  already running; if there is none, it starts its own, downloading T3 into
-  `~/.t3/runtime/versions` if needed
-- Do not use `t3.codes/install.sh` here: it replaces the `~/.local/bin/t3` link
-  that Omarchy made
-- Only one server can run per machine. With "Local environment" on, the app
-  starts its own and the service cannot start. Hence: off everywhere
-- The service starts at boot without a login (systemd linger, set by `t3 up`);
-  on galois, at login
-- `t3 up --yes` turns on T3 Connect on a new machine. Use
-  `--lan --no-connect`
-- Omarchy's system update does not touch T3
-
-### Who changes what
-
-Seen on our machines, by comparing files before and after:
-
-| Action                           | App      | `t3` command       | Service's copy  | Seen on                  |
-| -------------------------------- | -------- | ------------------ | --------------- | ------------------------ |
-| Omarchy's installer              | replaced | follows the app    | -               | abel 2026-12-28          |
-| App's own update button          | replaced | script rewritten   | -               | hardy, gauss 2026-12-14  |
-| Opening the app after an update  | -        | script rewritten   | -               | abel 2026-12-28          |
-| `t3 up`                          | -        | -                  | downloaded      | gauss, abel 2026-12-28   |
-| `t3 update`                      | -        | -                  | downloaded      | hardy 2026-12-14         |
-| "Update servers" from another app | -       | -                  | downloaded      | omoxy, shannon (likely)  |
-
-- Omarchy's installer also works over SSH, with T3 closed:
-  `omarchy-install-ai-t3-code stable --no-launch`. It needs the desktop
-  session's variables (`systemctl --user show-environment`), and no password if
-  `fuse3` is installed
-- `~/.local/bin/t3` -> `~/.t3/bin/t3` (script written by T3) -> the app. So the
-  `t3` command always has the app's version, not the service's
-- Opening the app starts its own server when Local environment is on, which is
-  the default. That server listens on `127.0.0.1` only
-- With the service already running, the app asks instead: "Turn off and open"
-  turns Local environment off
-- `t3 up` adds a systemd user unit, `~/.t3/service.env` and its own T3 in
-  `~/.t3/runtime/versions`, turns linger on, and needs no password
-
-### Pairings
-
-- Pairing lets one machine's app use another machine's server. Per app and per
-  server. They last 30 days and renew while in use
-- Can be done from galois without copying codes: create the code on the server
-  (`t3 auth pairing create --json`), open its `t3code://pair` link on the app's
-  machine. Someone must then confirm on that screen
-- Phone: `t3 pair` prints the home network address. For a link and QR code with
-  the Tailscale one, run on the server:
-  `t3 auth pairing create --label pixel9 --ttl 15m --base-url "http://$(tailscale ip -4):3773" --json | jq -r .pairUrl | tee /dev/tty | qrencode -t ANSIUTF8`,
-  then add it on the phone with Remote Link
-- So go screen by screen: all of one machine's dialogs in a row, the next only
-  after the last is confirmed, with codes that live 15 minutes
-- `connected` in `t3 auth session list` always says false from the command line.
-  Use the last connected time
-- Pairings made by 0.1.9 apps never renew, even after an update: pair again
-- "Sign-in refused" on a route: add the same route again with a fresh code
-- Revoking a session cuts that app off from that server on all routes
-- Tailscale IPs, not names: MagicDNS is off on the phone
-
-### Links
-
-- A link lets an agent on one server start and follow threads on another. Apps
-  do not need links
-- Links refuse plain `http`, so they need Tailscale Serve
-
-### Where settings live
-
-- Server, per machine: `~/.t3/userdata/settings.json`. Defaults can come from
-  `/etc/t3code/policy.json` (Linux) or
-  `/Library/Application Support/T3Code/policy.json` (macOS). An invalid policy
-  file keeps T3 from starting
-- App, per device: `client-settings.json` and `keybindings.json`. Its list of
-  servers is encrypted, and nothing syncs it
-- Instructions and skills belong to each agent (`~/.claude`, `~/.codex`,
-  `~/.pi`); T3 does not share them. T3 did not support Pi for MCP or browser
-  tools as of 2026-12-14
+- Aim for the same tools, instructions and browser in every new agent thread.
+- The app and service are separate copies with separate updates. The `t3`
+  command follows the app. Never use `t3.codes/install.sh`. It replaces
+  Omarchy's `~/.local/bin/t3` link.
+- Only one server can own `~/.t3/userdata`. Local environment starts one that
+  blocks the service. Use Remote Link, never SSH in the app. SSH can launch its
+  own server if the service is down.
+- Omarchy uses systemd linger (enabled by `t3 up`) after disk unlock. hardy
+  needs a passphrase. On galois, launchd starts the service at login.
+- Use Tailscale between machines, not T3 Connect (`t3 up --yes` turns it on). It
+  adds an internet route and its
+  free tier covers three machines. Today `--lan` exposes port 3773 on both the
+  LAN and Tailscale, with only a pairing code for access.
+- Apps pair directly. Server links let agents start and follow threads elsewhere
+  and need HTTPS via Tailscale Serve. Sharing a thread snapshot needs no link.
+- Tailscale Serve is on for omoxy and shannon only.
 
 ### Gotchas
 
-- On a machine that is always on, app and service download updates in advance. A
-  newer version in `~/.t3/runtime/versions` is not necessarily the one running
-- After "Update all" from an app, a service was once left starting from its old
-  version (2026-12-14). Running `t3 update` with the service's own copy fixed it
-- On Omarchy, `codex --version` and the like go through mise, which installs the
-  latest first. Use `mise ls <tool>`
+- Sessions renew in use and expire after 30 idle days. For "Sign-in refused",
+  add the same route with a fresh code. Revoking a session can cut off every
+  route from that app to that server.
+- Each app keeps its own encrypted server list. Use "Keep separate" in the
+  sidebar to distinguish checkouts of the same repo on different machines.
+- Sign in to agents and browsers per machine. OAuth refresh tokens rotate.
+  Never copy credentials or sync browser profiles.
+- Server settings live in `~/.t3/userdata/settings.json`. An invalid policy
+  prevents startup.
+- T3 imports only the last 30 days of Claude sessions.
+- On Omarchy use `mise ls <tool>`. Asking a tool for its version can install it.
+- Old duplicate sessions on gauss, hardy, omoxy and shannon expire by themselves
+  on Jan 13 and 14, 2027.
+- hardy logs in by itself after a reboot, so its quick return proves nothing
+  about starting without a login.
+- `fleet.py`, `t3-matrix.py` and `t3-pair.py` (untracked) can't find `tailscale`
+  on galois.
+- Linux browser: `sudo t3 browser setup`, with its own agent profile and
+  accounts. Shared server defaults could go in `policy.json`.
 
-### Telling machines apart in the sidebar
+### For agents
 
-- Default grouping merges checkouts of one repo across machines, which hides the
-  machine. "Keep separate" or "Group by repository path" shows it
-- Name and icon are set per machine: `t3 environment name "..."`, and Settings
-- Thread cards can show the environment: <https://t3.codes/docs/thread-sidebar>
+- Agree on changes with Daniel before writing code or touching a machine.
+  Work from galois over SSH. Prefer Omarchy's installers and update paths.
+- Pairing: tell Daniel which machine to go to. One dialog at a time, the next
+  only after the server shows the last one.
+- Report what you found first. Declare the target, show the difference, apply.
+  For offline machines show `?` and suggest nothing, especially no key removal.
+- Write `check.ts` top down in Bun/TypeScript. Group constants, use function
+  declarations and skip emoji. Keep output clear with or without `gum format`.
+- This repo is public. Keep private addresses, codes and credentials out.
+
+[Docs](https://t3.codes/docs) · [Source](https://github.com/pingdotgg/t3code) ·
+[Computer use](./computer-use.md)
