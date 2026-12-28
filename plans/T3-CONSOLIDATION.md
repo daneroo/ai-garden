@@ -1,5 +1,11 @@
 # T3 Code Consolidation (DRAFT)
 
+Doc clean-up (Daniel, 2026-12-14): the Omarchy-specific T3 setup (installer and
+update path, app vs service copies, Omarchy agent skills, `xdg-open` pairing via
+`agents/t3/t3-pair.py`) moves or is mirrored to `~/Code/Omarchy/omarchy-garden`
+(e.g. `T3.md`); ai-garden keeps the cross-machine view and links there.
+`agents/t3/setup-hardy.md` is the raw log to split.
+
 Draft only: not a decided plan. Use cases, host roles and connectivity
 (Tailscale, T3 Connect, or mixed) are still open as of 2026-12-14.
 
