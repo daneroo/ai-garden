@@ -10,8 +10,7 @@ Multi-project AI experimentation repository.
 
 ## Planning Documents
 
-- plans/T3-CONSOLIDATION.md - T3 Code multi-host/multi-harness consolidation
-  (draft)
+- agents/t3/README.md - T3 Code across all machines: status, TODO, setup
 - plans/BACKLOG.md - Loose ends carried forward from completed plans
 - plans/archive/ - Completed/superseded plans (prosodio + whisper
   consolidations)
