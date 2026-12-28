@@ -5,9 +5,6 @@ media/
 # line once the top-level /books folder is gone — it appears unused.
 /books/
 external-repos/
-# prosodio is bootstrapped here as a nested repo for visibility, then `mv ..`
-# out to a sibling once it is ready for handoff. ai-garden does not track it.
-prosodio/
 .DS_Store
 # Claude Code local settings + tool scratch (per-machine, never committed).
 # Commented out because I don;t want these hanging around!

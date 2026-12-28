@@ -5,9 +5,8 @@ Multi-project AI experimentation repository.
 ## Active Work
 
 - **bun-one/**: Primary Bun/TypeScript monorepo (see bun-one/AGENTS.md)
-- **prosodio**: Consolidation done; nested repo at `prosodio/` (gitignored),
-  published as `daneroo/prosodio`. Tracker: GitHub Issues on that repo; idea
-  inbox in `prosodio/thoughts/BACKLOG.md`.
+- **prosodio**: Moved out to `~/Code/iMetrical/prosodio` (`daneroo/prosodio`).
+  Tracker: GitHub Issues on that repo; idea inbox in its `thoughts/BACKLOG.md`.
 
 ## Planning Documents
 
