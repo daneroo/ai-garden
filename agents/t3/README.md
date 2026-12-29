@@ -3,20 +3,19 @@
 One app and one server on each machine. Any screen, phone included, can follow
 any thread.
 
-## Status (2026-12-28)
+## Status (2026-12-29)
 
 - All six machines on 0.1.18
 - All apps and the phone paired with all servers
 - All SSH checks pass
+- Removing and restoring a pairing works (galois's app with abel)
 
 ## TODO
 
 - [ ] Should the laptops (abel, hardy) keep a server?
 - [ ] Reboot test: server is back with nobody logged in
 - [ ] Close port 3773 to the home network?
-- [ ] `check.ts`: pairings, then delete the three old `.py` files
-- [ ] `check.ts`: print the commands that fix things, later run them
-- [ ] `check.ts`: short output, `-v` for all
+- [ ] `check.ts`: run the fixes, not only print them
 - [ ] Links between servers: which ones?
 - [ ] Same instructions, skills and MCP servers everywhere
 - [ ] Browser for agents on Linux
@@ -24,16 +23,19 @@ any thread.
 
 ## Usage
 
-From galois. Changes nothing:
+From galois:
 
 ```sh
-bun agents/t3/check.ts
+bun agents/t3/check.ts               # what is wrong, and the command to fix it
+bun agents/t3/check.ts -v            # full tables
+bun agents/t3/pair.ts abel gauss     # pair abel's app with gauss, or renew
+bun agents/t3/pair.ts pixel9 gauss   # the phone: shows a QR code
 ```
 
+- `check.ts` changes nothing. `pair.ts` waits for your click on the app's screen
 - Update: in an app, "Update this app and N providers", then "Update N servers".
   Wait until no thread is running ([more](#updates))
-- Pair: on the server, `t3 pair --label <client>-app --ttl 15m`, then add the
-  URL in the app ([steps](#pairing), [phone](#phone))
+- Without the script: [pairing](#pairing), [phone](#phone)
 
 ## Setup
 
@@ -41,8 +43,8 @@ bun agents/t3/check.ts
 2. Install the app: Omarchy > Install > AI > T3 Code (galois: brew `t3-code`)
 3. Close the app, run `t3 up --lan --no-connect` (never `--yes`)
 4. Open the app, click "Turn off and open"
-5. Pair its app with every server, and every app and the phone with its server
-6. Add a project, run `check.ts`
+5. Run `check.ts`, then the pairing commands it prints
+6. Add a project
 
 ## Details
 
@@ -55,7 +57,8 @@ Reference. Look things up here, no need to read it through.
 - abel, gauss, hardy, omoxy and shannon accept galois's key and each other's,
   nothing else, and no password login.
 - The script logs in from galois and compares keys for the other directions.
-- Exit code 1 from `check.ts` means one of these failed. T3 is only reported.
+- `check.ts` checks these, T3 versions, and pairings: missing, or ending within
+  10 days. Exit code 1 if anything fails.
 
 ### Updates
 
@@ -80,9 +83,9 @@ Reference. Look things up here, no need to read it through.
    connected time: `connected` always says false there.
 
 - Several to pair: finish one screen before going to the next.
-- From galois, without copying: create the code over SSH, then open
-  `t3code://pair?pairingUrl=<urlencoded>` on the client with its desktop session
-  variables. Someone must still click there.
+- `pair.ts` creates the code over SSH and opens it in the app as
+  `t3code://pair?pairingUrl=<urlencoded>`. Someone must still click there.
+- To renew: open T3 on that machine, or pair again.
 - Keep pairing codes and URLs out of chat. If one leaks, run
   `t3 auth pairing list` then `t3 auth pairing revoke <id>` on the server.
 
@@ -113,8 +116,10 @@ t3 auth pairing create --label pixel9 --ttl 15m \
   adds an internet route and its
   free tier covers three machines. Today `--lan` exposes port 3773 on both the
   LAN and Tailscale, with only a pairing code for access.
-- Apps pair directly. Server links let agents start and follow threads elsewhere
-  and need HTTPS via Tailscale Serve. Sharing a thread snapshot needs no link.
+- Apps pair directly. Server links let agents start and follow threads elsewhere,
+  and let a thread move to another machine. One-way, no chaining, 30 idle days.
+  Plain `http` to a Tailscale IP is allowed, so Tailscale Serve is not needed
+  (T3 docs, not tried here). Sharing a thread snapshot needs no link.
 - Tailscale Serve is on for omoxy and shannon only.
 
 ### Gotchas
@@ -122,8 +127,12 @@ t3 auth pairing create --label pixel9 --ttl 15m \
 - Sessions renew in use and expire after 30 idle days. For "Sign-in refused",
   add the same route with a fresh code. Revoking a session can cut off every
   route from that app to that server.
-- Each app keeps its own encrypted server list. Use "Keep separate" in the
-  sidebar to distinguish checkouts of the same repo on different machines.
+- Each app keeps its own encrypted server list.
+- The app groups projects with the same git remote across machines. Settings >
+  Projects lists each group's folders ("checkouts"), with a grouping rule each.
+  Left at the default. For later: a monorepo subfolder as its own project.
+- To see each thread's machine in the sidebar: Settings > Labs > "Two-line folder
+  rows". Per device.
 - Sign in to agents and browsers per machine. OAuth refresh tokens rotate.
   Never copy credentials or sync browser profiles.
 - Server settings live in `~/.t3/userdata/settings.json`. An invalid policy
@@ -134,8 +143,6 @@ t3 auth pairing create --label pixel9 --ttl 15m \
   on Jan 13 and 14, 2027.
 - hardy logs in by itself after a reboot, so its quick return proves nothing
   about starting without a login.
-- `fleet.py`, `t3-matrix.py` and `t3-pair.py` (untracked) can't find `tailscale`
-  on galois.
 - Linux browser: `sudo t3 browser setup`, with its own agent profile and
   accounts. Shared server defaults could go in `policy.json`.
 
