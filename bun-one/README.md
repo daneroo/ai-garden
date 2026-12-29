@@ -4,10 +4,7 @@ A Bun workspace with shared packages and multiple apps.
 
 ## TODO
 
-- [ ] VTT headers - Original Move and stitch/concat
-- [ ] Move `data/` directory to top of repo
-- [ ] Refine per-app type checking (Vite version conflicts - see
-      docs/WORKSPACE-BUN.md)
+See [`plans/BACKLOG.md`](./plans/BACKLOG.md).
 
 ## Directory Structure
 
