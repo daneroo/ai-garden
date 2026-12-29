@@ -5,13 +5,6 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    ignores: [
-      "node_modules/",
-      "dist/",
-      "**/dist/",
-      "out/",
-      "**/.astro/",
-      "apps/whisper/data/",
-    ],
+    ignores: ["node_modules/", "dist/", "**/dist/", "out/", "**/.astro/"],
   },
 );

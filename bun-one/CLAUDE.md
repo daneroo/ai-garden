@@ -12,7 +12,7 @@ Bun workspaces monorepo.
 
 - packages/ - Shared TypeScript libraries
 - components/ - Shared React components
-- apps/ - Applications (cli, whisper, vite-one, etc.)
+- apps/ - Applications (cli, vite-one, tan-one, starlight)
 
 ## Documentation
 
