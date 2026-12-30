@@ -129,30 +129,6 @@ poetry run python main.py
 poetry env remove
 ```
 
-## External Repos
-
-### gpt4all
-
-There is a branch (PR for now <https://github.com/nomic-ai/gpt4all/pull/839>)
-With a new gpt4all-api subproject
-
-```bash
-git clone git@github.com:nomic-ai/gpt4all.git
-# or git clone https://github.com/nomic-ai/gpt4all.git
-# look into the feature branch 'till merged
-git checkout gpt4all-api
-cd gpt4all-api
-```
-
-### syncabook
-
-```bash
-cd ext-repos
-git clone git@github.com:r4victor/syncabook.git
-# or
-git clone https://github.com/r4victor/syncabook.git
-```
-
 ## References
 
 - [ ] [ollama](https://github.com/jmorganca/ollama)
