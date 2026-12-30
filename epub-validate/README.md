@@ -28,8 +28,6 @@ list below. Remove this notice once those TODOs no longer need that context.
       VSCode + fork-safe); align config so IDE and CI agree.
 - [ ] Move loose config values (timeouts, concurrency limits, etc.) into
       `src/config.ts`.
-- [ ] Migrate to `prosodio` monorepo — coordinate with whisper, match, align,
-      and demo UI work; will touch many other things.
 
 ## Operations
 

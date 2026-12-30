@@ -1,10 +1,11 @@
-# AI Garden Backlog
+# AI Garden cleanup
 
-Items carried forward from completed plans (now in `plans/archive/`). These are
-the loose ends that outlived their source plan.
+Moved to `prosodio`, so remove here:
 
-## ai-garden cleanup phase
+- [ ] `epub-validate/`
 
-- [ ] Remove `whisper-bench/` and `whisper-sh/` directories (and their media).
-      Superseded by `prosodio/apps/transcribe`; nothing left to capture or port.
-      - Source: `plans/archive/CONSOLIDATING-whisper-v2.md` (Remaining Work).
+Old experiments:
+
+- [ ] `mastra-101/data/libsql/memory.db` (139 GB)
+- [ ] `experiments/bookplayer-claude-opus-46/.output/` (24 GB, a build)
+- [ ] The other old folders at the top: keep, or delete (git keeps them)

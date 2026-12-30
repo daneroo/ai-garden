@@ -12,13 +12,11 @@ any thread.
 
 ## TODO
 
-- [ ] Should the laptops (abel, hardy) keep a server?
+- [ ] Links: try galois to abel, then decide which ones we want
 - [ ] Reboot test: server is back with nobody logged in
-- [ ] Close port 3773 to the home network?
+- [ ] Decide: port 3773 closed to the home network? Laptops keep a server?
 - [ ] `check.ts`: run the fixes, not only print them
-- [ ] Links between servers: which ones?
-- [ ] Same instructions, skills and MCP servers everywhere
-- [ ] Browser for agents on Linux
+- [ ] Same instructions, skills, MCP servers and browser on every machine
 - [ ] Keep this here, or move it to `omarchy-garden`?
 
 ## Usage

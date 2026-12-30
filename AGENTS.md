@@ -11,11 +11,8 @@ Multi-project AI experimentation repository.
 ## Planning Documents
 
 - agents/t3/README.md - T3 Code across all machines: status, TODO, setup
-- plans/BACKLOG.md - Loose ends carried forward from completed plans
-- plans/archive/ - Completed/superseded plans (prosodio + whisper
-  consolidations)
+- plans/archive/ - Completed/superseded plans (prosodio, whisper)
 
-## Legacy Directories (Pending Cleanup)
+## Cleanup
 
-- whisper-bench/, whisper-sh/ - Superseded by bun-one/apps/whisper; removal
-  tracked in plans/BACKLOG.md
+- What is left to remove or decide: plans/BACKLOG.md
