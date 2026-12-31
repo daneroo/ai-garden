@@ -7,5 +7,7 @@ Moved to `prosodio`, so remove here:
 Old experiments:
 
 - [x] `mastra-101/`
-- [ ] `experiments/bookplayer-claude-opus-46/.output/` (24 GB, a build)
+- [x] `experiments/`: kept the README, the seeds and the two notes they use
 - [ ] The other old folders at the top: keep, or delete (git keeps them)
+- [ ] The exemplar monorepos (`bun-one/`, `deno-one/`, `experiments/elixir_one/`):
+      what to do with them?

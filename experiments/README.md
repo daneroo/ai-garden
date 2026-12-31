@@ -8,6 +8,15 @@ Agent-agnostic experiment workspaces for this monorepo.
 - Isolated from legacy root: Separate from the unorganized project pile.
 - Temporary by design: Experiments are for evaluation, not permanent homes.
 
+## Status
+
+Three seeds were built, 12 times in all, and the seeds record the winners. The
+implementations were removed on 2026-12-31. To see them:
+
+```bash
+git ls-tree --name-only 9306282ac experiments/
+```
+
 ## Terms
 
 - Agent (Runner): The program hosting the AI session (Codex CLI, OpenCode,
@@ -40,9 +49,7 @@ Cross-experiment implementation notes that seeds can reuse:
 
 - `BUN_TANSTACK.md` - Bun + TanStack Start bootstrap and runtime notes
 - `ELIXIR.md` - Phoenix + Ash + LiveView + SQLite notes
-- `MARKDOWN.md` - markdown style/lint guidelines
 - `STYLING.md` - reusable theming, dark mode, and UI styling guidance
-- `WORKSPACE.md` - reusable multi-package workspace guidance
 
 ### README Recommendations
 
