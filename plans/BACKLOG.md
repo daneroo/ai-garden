@@ -2,7 +2,7 @@
 
 Moved to `prosodio`, so remove here:
 
-- [ ] `epub-validate/`
+- [x] `epub-validate/`
 
 Old experiments:
 
