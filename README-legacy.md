@@ -78,10 +78,6 @@ ollama list
     - [ ] write level 0 as json text files
     - [ ] iterate up the levels (create if not exists on results)
 
-## Ollama
-
-- [Ollama](./ollama/README.md)
-
 ## LocalAI
 
 - [LocalAI](./LocalAI/README.md)
