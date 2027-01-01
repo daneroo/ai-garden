@@ -8,7 +8,7 @@ namespace bloodshot.qcic_journey
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 
 priv const TAU: f32 = 6.2831853
-priv const LENGTH_S: f32 = 78.0
+priv const LENGTH_S: f32 = 107.0
 /// Stage points in one unit of the 3D world, on the plane of the text.
 priv const UNIT: f32 = 171.42857
 priv const EDGE: f32 = 0.02
@@ -363,6 +363,18 @@ pub struct Journey {
     priv board: bloodshot.MeshId
     /// The dial, then its reading.
     priv dial: bloodshot.MeshId
+    priv cast: bloodshot.MeshId
+    /// A dome, then its edge.
+    priv front: bloodshot.MeshId
+    priv page: bloodshot.MeshId
+    priv cover: bloodshot.MeshId
+    priv book: bloodshot.MeshId
+    priv bar: bloodshot.MeshId
+    priv copy: bloodshot.MeshId
+    /// Ten drawings for covers.
+    priv emblems: bloodshot.MeshId
+    /// Width of a fingerprint.
+    priv digest: f32
     /// Width of each centered text, at 100 points.
     priv wide: Map<str, f32>
 }
@@ -382,9 +394,11 @@ impl bloodshot.Painter for Journey {
             network(r, now, mut stage)
             messages(r, now, mut stage)
             ted1k(r, now, mut view, mut stage)
+            scrobblecast(r, now, mut view, mut stage)
             note(r, mut view, mut stage, "tailscale", now, 25.2, 30.6)
             note(r, mut view, mut stage, "nats", now, 34.0, 45.4)
             note(r, mut view, mut stage, "ted1k", now, TED + 4.0, TED + 18.2)
+            note(r, mut view, mut stage, "cast", now, CAST + 4.0, CAST + 25.9)
         }
     }
 }
@@ -607,7 +621,7 @@ priv fn dots(r: Journey, now: f32, mut stage: bloodshot.Stage) {
         let home = strand(m, app, 0, 0.0).point().add(strand(m, app, 1, 0.0).point()).mul(0.5)
         let at = grid_place(dot, now).mul(1.0 - u).add(net.point(home).mul(u))
         let rust = if lit(dot) { from_to(now, 24.4, 26.2) * (1.0 - from_to(now, 31.0, 32.6)) } else { 0.0 }
-        ball(r, at, DOT * k * std.f32.pow(left, 0.3333) * (1.0 + 0.30 * heard(app, now)) * (if app == 0 { 1.0 - ripple_shown(now) } else { 1.0 }), surface, rust, mut stage)
+        ball(r, at, DOT * k * std.f32.pow(left, 0.3333) * (1.0 + 0.30 * heard(app, now)) * (if app == visit(now).app { 1.0 - opened(now) } else { 1.0 }), surface, rust, mut stage)
     }
     // The eighth is NATS. It swells, and breaks up into messages.
     let swell = from_to(now, 35.0, 36.0)
@@ -623,7 +637,7 @@ priv fn dots(r: Journey, now: f32, mut stage: bloodshot.Stage) {
 priv const BURST: f32 = 36.0
 priv const NATS_HOME: bloodshot.V3 = bloodshot.V3 { x: 0.0, y: 0.0, z: 0.62 }
 /// The winding starts here, after the visits.
-priv const WIND: f32 = 68.0
+priv const WIND: f32 = 97.0
 /// Size and height of the ring at the end.
 priv const FINAL: f32 = 0.88
 priv const FINAL_UP: f32 = 0.10
@@ -633,7 +647,7 @@ priv fn whole_pose(now: f32) -> bloodshot.Transform3D {
     let t = now - WIND
     let upright = from_to(t, -0.4, 4.6)
     let lean = mix(56.0, 0.0, upright) - EARTH_TILT * 0.5 * from_to(t, 5.6, 7.6)
-    let turn = mix(carousel(now), FACING + 0.5 + (t - 2.0) * 0.18, upright)
+    let turn = mix(carousel(now), FACE_CAST + 0.5 + (t - 2.0) * 0.18, upright)
     let size = mix(0.80, FINAL, upright)
     bloodshot.Transform3D.at(v(mix(ASIDE, 0.0, from_to(t, -1.2, 2.6)), FINAL_UP * upright, 0.0))
         .compose(bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), 0.0 - lean * TAU / 360.0))
@@ -641,13 +655,28 @@ priv fn whole_pose(now: f32) -> bloodshot.Transform3D {
         .compose(bloodshot.transform_axis_angle(v(0.0, 0.0, 1.0), turn))
 }
 
-/// The turn that brings app 0 to the front.
-priv const FACING: f32 = 4.712389
+/// A visit: when it starts, to which app, and how long its screen stays.
+@derive(Copy)
+priv struct Visit { priv start: f32, priv app: u64, priv stay: f32 }
+priv fn visit(now: f32) -> Visit {
+    if now < CAST - 0.2 { Visit { start: TED, app: 0, stay: 17.9 } } else { Visit { start: CAST, app: 5, stay: 25.6 } }
+}
+/// How close we are to the app.
+priv fn near(now: f32) -> f32 { let q = visit(now); during(now, q.start + 0.6, q.start + 3.2, q.start + q.stay + 0.5, q.start + q.stay + 2.9) }
+/// How far the background has come forward, to carry a screen.
+priv const SURFACE: f32 = 0.30
+priv fn risen(now: f32) -> f32 { let q = visit(now); during(now, q.start + 2.4, q.start + 4.0, q.start + q.stay, q.start + q.stay + 1.5) }
+/// How far the plain ball has opened into the app's logo.
+priv fn opened(now: f32) -> f32 { let q = visit(now); during(now, q.start + 2.8, q.start + 4.2, q.start + q.stay + 0.5, q.start + q.stay + 1.7) }
+
+/// The turns that bring each visited app to the front, always the same way around.
+priv const FACE_TED: f32 = 4.712389
+priv const FACE_CAST: f32 = 6.507586
 /// The network turns slowly, and stops with the app we visit in front.
 priv fn carousel(now: f32) -> f32 {
-    let drifting = 0.16 * (now - 31.5)
-    let after = FACING + 0.16 * std.f32.max(now - TED - 20.0, 0.0)
-    mix(drifting, after, from_to(now, TED - 1.0, TED + 2.2))
+    let first = mix(0.16 * (now - 31.5), FACE_TED, from_to(now, TED - 1.0, TED + 2.2))
+    let second = mix(first, FACE_CAST, from_to(now, CAST - 1.6, CAST + 2.4))
+    second + 0.16 * std.f32.max(now - WIND + 1.5, 0.0)
 }
 
 /// Where a visited app ends up: close to us, on the right.
@@ -656,9 +685,9 @@ priv const CLOSE: bloodshot.V3 = bloodshot.V3 { x: 0.98, y: 0.02, z: 0.95 }
 /// The network as we see it: the whole of it, or from close to one app.
 priv fn network_pose(now: f32) -> bloodshot.Transform3D {
     let whole = whole_pose(now)
-    let near = during(now, TED + 0.6, TED + 3.2, TED + 18.4, TED + 20.8)
+    let near = near(now)
     if near <= 0.0 { return whole }
-    let app = whole.point(on_wire(0, 1, 0.0).point())
+    let app = whole.point(on_wire(visit(now).app, 1, 0.0).point())
     // As the background rises to carry a screen, the network sinks under it.
     let goal = app.mul(1.0 - near).add(CLOSE.mul(near)).sub(v(0.0, 0.0, 3.0 * risen(now)))
     let size = std.f32.exp(1.45 * near)
@@ -727,7 +756,7 @@ priv fn run(r: Journey, m: Moment, net: bloodshot.Transform3D, ribbon: u64, side
 /// A name and two lines, on the left.
 priv fn note(r: Journey, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, name: str, now: f32, from: f32, to: f32) {
     if now < from || now > to { return }
-    say(mut view, mut stage, "$name.0", line_of(r.script, name), 92.0, 186.0, 58.0, ROMAN, WHITE, during(now, from, from + 0.9, to - 0.8, to))
+    say(mut view, mut stage, "$name.0", line_of(r.script, name), 92.0, 186.0, std.f32.min(58.0, 26000.0 / (r.wide.get(line_of(r.script, name)) ?? 100.0)), ROMAN, WHITE, during(now, from, from + 0.9, to - 0.8, to))
     for i in 0..2u64 {
         let start = from + 0.8 + 1.1 * i.to_f32()
         say(mut view, mut stage, "$name.${i + 1}", line_of(r.script, "$name.${i + 1}"), 94.0, 272.0 + 36.0 * i.to_f32(), 27.0, ITALIC, MIST, during(now, start, start + 0.9, to - 0.8, to))
@@ -737,9 +766,6 @@ priv fn note(r: Journey, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: blo
 // ---- 4. ted1k: two waves that meet, and a day of power -------------------
 
 priv const TED: f32 = 45.6
-/// How far forward the background comes, to carry a screen.
-priv const SURFACE: f32 = 0.30
-priv fn risen(now: f32) -> f32 { during(now, TED + 2.4, TED + 4.0, TED + 17.9, TED + 19.4) }
 
 /// The wave packet of iMetrical: two waves that run at each other under one envelope.
 /// `p` is their phase, and every half turn of it they are back where they began.
@@ -830,7 +856,6 @@ priv fn on_stage(x: f32, y: f32, z: f32) -> bloodshot.V3 { v((x - 480.0) / UNIT,
 /// How far the logo has folded into a line, and how far the line has become the graph.
 priv fn folded(now: f32) -> f32 { during(now, TED + 7.4, TED + 8.8, TED + 17.6, TED + 18.6) }
 priv fn charted(now: f32) -> f32 { during(now, TED + 10.2, TED + 11.8, TED + 16.8, TED + 17.8) }
-priv fn ripple_shown(now: f32) -> f32 { during(now, TED + 2.8, TED + 4.2, TED + 18.4, TED + 19.6) }
 
 priv const LINE: u64 = 560
 /// The two waves as lines, `kind` 0 the slow blue one and 1 the quick copper one. Both become the graph.
@@ -910,8 +935,8 @@ priv const WATTS: str = "5090"
 priv fn ted1k(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
     let t_ns = bloodshot.ms((now * 1000.0).to_u64())
     let p = phase(now)
-    let shown = ripple_shown(now)
-    if shown <= 0.01 { return }
+    let shown = opened(now)
+    if shown <= 0.01 || visit(now).app != 0 { return }
     let fold = folded(now)
     let chart = charted(now)
     // The logo: a ripple, seen from above, then from the side as it folds.
@@ -968,6 +993,267 @@ priv fn screen(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mu
         ball(r, on_stage(412.0 + 468.0 * (GAP + 0.024) + 11.0 * (i.to_f32() - 1.0), 372.0, SURFACE + 0.14), size, enamel(), 1.0, mut stage)
     }
     centered(r, mut view, mut stage, "ted.watch", line_of(r.script, "ted1k.watch"), 646.0, 462.0, 25.0, ITALIC, RUST, during(now, miss(2) + 0.3, miss(2) + 1.0, leave, leave + 0.7))
+}
+
+// ---- 5. Scrobblecast: what I hear, what I read, and three copies --------
+
+priv const CAST: f32 = 66.6
+
+/// A round stroke along part of a circle, with round ends.
+priv fn add_arc(mut m: bloodshot.Mesh3D, center: bloodshot.V3, radius: f32, from: f32, to: f32, thick: f32) {
+    let rows: u64 = 48
+    let base = m.positions.len()
+    for i in 0..=rows {
+        let a = mix(from, to, i.to_f32() / rows.to_f32())
+        let out = v(std.f32.cos(a), std.f32.sin(a), 0.0)
+        for j in 0..=16u64 {
+            let turn = TAU * j.to_f32() / 16.0
+            let n = out.mul(std.f32.cos(turn)).add(v(0.0, 0.0, 0.0 - std.f32.sin(turn)))
+            m.vertex(center.add(out.mul(radius)).add(n.mul(thick)), n, 0.0, 0.0)
+        }
+    }
+    grid(mut m, base, rows, 16, to > from)
+    for a in [from, to] {
+        let at = center.add(v(std.f32.cos(a), std.f32.sin(a), 0.0).mul(radius))
+        m.push_mesh(bloodshot.Mesh3D.sphere(thick, 3), bloodshot.Transform3D.at(at))
+    }
+}
+
+/// The Scrobblecast mark: two halves, each a dot and two arcs, turned 40 degrees.
+priv fn cast_mark() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let u: f32 = 1.0 / 88.0
+    for half in 0..2u64 {
+        let turn = 40.0 * TAU / 360.0 + half.to_f32() * TAU * 0.5
+        let center = v(std.f32.cos(turn), std.f32.sin(turn), 0.0).mul(-28.0 * u)
+        m.push_mesh(bloodshot.Mesh3D.sphere(4.2 * u, 4), bloodshot.Transform3D.at(center))
+        for r in [14.0f32, 28.0f32] { add_arc(mut m, center, r * u, turn - TAU * 0.25, turn, 4.0 * u) }
+    }
+    m
+}
+
+/// A round stroke along a flat line of points.
+priv fn stroke(mut m: bloodshot.Mesh3D, points: [bloodshot.V3], closed: bool, radius: f32) {
+    let n = points.len()
+    let base = m.positions.len()
+    let count = if closed { n } else { n - 1 }
+    for i in 0..=count {
+        let here = points[i % n]
+        let after = if closed || i + 1 < n { points[(i + 1) % n] } else { here }
+        let before = if closed || i > 0 { points[(i + n - 1) % n] } else { here }
+        let side = after.sub(before).unit().cross(v(0.0, 0.0, 1.0)).unit()
+        for j in 0..=8u64 {
+            let turn = TAU * j.to_f32() / 8.0
+            let out = side.mul(std.f32.cos(turn)).add(v(0.0, 0.0, std.f32.sin(turn)))
+            m.vertex(here.add(out.mul(radius)), out, 0.0, 0.0)
+        }
+    }
+    grid(mut m, base, count, 8, false)
+}
+
+priv fn round(x: f32, y: f32, radius: f32, from: f32, to: f32) -> Vec<bloodshot.V3> {
+    let out: Vec<bloodshot.V3> = []
+    for i in 0..48u64 { let a = mix(from, to, i.to_f32() / 48.0); out.push(v(x + radius * std.f32.cos(a), y + radius * std.f32.sin(a), 0.0)) }
+    out
+}
+
+/// Ten small line drawings for covers, one unit wide. All invented.
+priv fn emblem(kind: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let w: f32 = 0.022
+    if kind == 0 { for q in [0.11f32, 0.21f32, 0.31f32] { stroke(mut m, round(0.0, 0.0, q, 0.0, TAU), true, w) } }
+    if kind == 1 {
+        stroke(mut m, round(0.0, -0.08, 0.15, 0.0, TAU * 0.5), false, w)
+        stroke(mut m, [v(-0.34, -0.12, 0.0), v(0.34, -0.12, 0.0)], false, w)
+        for i in 0..5u64 { let a = TAU * (0.5 + i.to_f32()) / 10.0; let d = v(std.f32.cos(a), std.f32.sin(a), 0.0); stroke(mut m, [d.mul(0.23).add(v(0.0, -0.08, 0.0)), d.mul(0.34).add(v(0.0, -0.08, 0.0))], false, w) }
+    }
+    if kind == 2 {
+        stroke(mut m, [v(-0.36, -0.22, 0.0), v(-0.12, 0.12, 0.0), v(0.02, -0.08, 0.0), v(0.14, 0.06, 0.0), v(0.36, -0.22, 0.0)], false, w)
+        stroke(mut m, round(0.22, 0.24, 0.08, 0.0, TAU), true, w)
+    }
+    if kind == 3 { for i in 0..9u64 { stroke(mut m, round(0.22 * ((i % 3).to_f32() - 1.0), 0.22 * ((i / 3).to_f32() - 1.0), 0.055, 0.0, TAU), true, w) } }
+    if kind == 4 {
+        for line in 0..3u64 {
+            let points: Vec<bloodshot.V3> = []
+            for i in 0..=40u64 { let x = i.to_f32() / 40.0; points.push(v(0.7 * x - 0.35, 0.18 * (line.to_f32() - 1.0) + 0.07 * std.f32.sin(x * 2.0 * TAU + line.to_f32()), 0.0)) }
+            stroke(mut m, points, false, w)
+        }
+    }
+    if kind == 5 {
+        let points: Vec<bloodshot.V3> = []
+        for i in 0..=110u64 { let a = 3.0 * TAU * i.to_f32() / 110.0; let q = 0.02 + 0.31 * i.to_f32() / 110.0; points.push(v(q * std.f32.cos(a), q * std.f32.sin(a), 0.0)) }
+        stroke(mut m, points, false, w)
+    }
+    if kind == 6 { for i in 0..5u64 { let h = [0.14f32, 0.30f32, 0.20f32, 0.33f32, 0.10f32][i]; let x = 0.14 * (i.to_f32() - 2.0); stroke(mut m, [v(x, 0.0 - h, 0.0), v(x, h, 0.0)], false, w * 1.5) } }
+    if kind == 7 {
+        let points: Vec<bloodshot.V3> = []
+        for i in 0..10u64 { let a = TAU * (0.25 + i.to_f32() / 10.0); let q = if i % 2 == 0 { 0.34 } else { 0.14 }; points.push(v(q * std.f32.cos(a), q * std.f32.sin(a), 0.0)) }
+        stroke(mut m, points, true, w)
+    }
+    if kind == 8 { for q in [0.10f32, 0.21f32, 0.32f32] { stroke(mut m, [v(0.0 - q, 0.0 - q, 0.0), v(q, 0.0 - q, 0.0), v(q, q, 0.0), v(0.0 - q, q, 0.0)], true, w) } }
+    if kind == 9 {
+        stroke(mut m, round(0.0, -0.20, 0.38, TAU * 0.10, TAU * 0.40), false, w)
+        stroke(mut m, round(0.0, 0.246, 0.38, TAU * 0.60, TAU * 0.90), false, w)
+        stroke(mut m, round(0.0, 0.02, 0.10, 0.0, TAU), true, w)
+    }
+    m
+}
+
+/// A piece of a sphere around +x: a wave front, for broadcasts.
+priv fn front() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for i in 0..=40u64 {
+        let a = TAU * 0.145 * i.to_f32() / 40.0
+        for j in 0..=72u64 {
+            let b = TAU * j.to_f32() / 72.0
+            let n = v(std.f32.cos(a), std.f32.sin(a) * std.f32.cos(b), std.f32.sin(a) * std.f32.sin(b))
+            m.vertex(n, n, 0.35 * n.y, 0.35 * n.z)
+        }
+    }
+    grid(mut m, 0, 40, 72, true)
+    m
+}
+
+/// Its metal edge.
+priv fn front_rim() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let (c, d) = (std.f32.cos(TAU * 0.145), std.f32.sin(TAU * 0.145))
+    for i in 0..=72u64 {
+        let b = TAU * i.to_f32() / 72.0
+        let side = v(0.0, std.f32.cos(b), std.f32.sin(b))
+        for j in 0..=SIDES {
+            let turn = TAU * j.to_f32() / SIDES.to_f32()
+            let n = side.mul(std.f32.cos(turn)).add(v(std.f32.sin(turn), 0.0, 0.0))
+            let at = side.mul(d).add(v(c, 0.0, 0.0)).add(n.mul(0.018))
+            m.vertex(at, n, 0.35 * at.y, 0.35 * at.z)
+        }
+    }
+    grid(mut m, 0, 72, SIDES, false)
+    m
+}
+
+/// Solid domes that leave `from` toward `angle`, one after the other. They grow, and
+/// crumble away with distance.
+priv fn broadcast(r: Journey, from: bloodshot.V3, angle: f32, least: f32, reach: f32, now: f32, strength: f32, mut stage: bloodshot.Stage) {
+    for i in 0..3u64 {
+        let along = fract(now / 3.9 + i.to_f32() / 3.0)
+        let worn = std.f32.max(ui.clamp01((along - 0.45) / 0.5), 1.0 - strength)
+        if worn >= 0.98 { continue }
+        let size = mix(least, reach, along)
+        let open = size * ease(along * 7.0)
+        if open < 0.01 { continue }
+        let at = bloodshot.Transform3D.at(from).compose(bloodshot.transform_axis_angle(v(0.0, 0.0, 1.0), angle)).compose(bloodshot.Transform3D {}.scaled(size, open, open))
+        let skin = enamel()
+        let rim = metal(0.6)
+        if worn > 0.0 { skin.alpha_map = r.dust; skin.alpha_cutoff = 0.02 + 0.98 * worn; rim.alpha_map = r.dust; rim.alpha_cutoff = 0.02 + 0.98 * worn }
+        stage.scene3d.instance(r.front, at, skin)
+        stage.scene3d.instance(nth(r.front, 1), at, rim)
+    }
+}
+
+priv fn rust_paint() -> bloodshot.Material3D { bloodshot.Material3D { albedo: v(0.30, 0.095, 0.030), roughness: 0.6, clearcoat: 0.2 } }
+priv fn sand() -> bloodshot.Material3D { bloodshot.Material3D { albedo: v(0.46, 0.33, 0.19), roughness: 0.6, clearcoat: 0.2 } }
+priv fn slate() -> bloodshot.Material3D { bloodshot.Material3D { albedo: v(0.045, 0.075, 0.140), roughness: 0.6, clearcoat: 0.2 } }
+
+/// The screen's parts arrive one by one, and make room for the three copies.
+priv fn listed(now: f32, from: f32) -> f32 { during(now, CAST + from, CAST + from + 0.6, CAST + 17.2, CAST + 17.9) }
+priv fn compared(now: f32, from: f32) -> f32 { during(now, CAST + from, CAST + from + 0.7, CAST + 24.8, CAST + 25.5) }
+
+priv const PROGRESS: [f32; 10] = [1.0, 0.62, 1.0, 0.35, 1.0, 0.80, 1.0, 1.0, 0.15, 1.0]
+
+priv fn scrobblecast(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let shown = opened(now)
+    if shown <= 0.01 || visit(now).app != 5 { return }
+    // The logo sends, both ways. Then it takes its place at the top of the screen.
+    let seat = during(now, CAST + 7.2, CAST + 8.5, CAST + 17.2, CAST + 18.4)
+    let split = compared(now, 17.4)
+    let middle = CLOSE.mul(1.0 - seat).add(on_stage(425.0, 98.0, SURFACE + 0.13).mul(seat))
+    let size = mix(1.55, 0.17, seat) * shown * (1.0 - split)
+    let sway = bloodshot.transform_axis_angle(v(0.0, 1.0, 0.0), 0.35 * std.f32.sin((now - CAST) * 0.9) * (1.0 - seat))
+    if size > 0.004 { stage.scene3d.instance(r.cast, bloodshot.Transform3D.at(middle).compose(sway).compose(bloodshot.Transform3D {}.scaled(size, size, size)), metal(0.72)) }
+    let loud = during(now, CAST + 4.2, CAST + 5.0, CAST + 6.6, CAST + 7.3)
+    if loud > 0.0 {
+        let turn = TAU * 40.0 / 360.0
+        let foot = v(std.f32.cos(turn), std.f32.sin(turn), 0.0).mul(-28.0 / 88.0 * 1.55)
+        broadcast(r, middle.add(foot), turn - TAU * 0.125, 0.25, 1.7, now, loud, mut stage)
+        broadcast(r, middle.sub(foot), turn + TAU * 0.375, 0.25, 1.7, now + 0.5, loud, mut stage)
+    }
+    shelf(r, now, mut view, mut stage)
+    copies(r, now, mut view, mut stage)
+}
+
+/// Episodes, then books: each cover turns around, and comes back as a book.
+priv fn shelf(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let board = listed(now, 7.4)
+    if board <= 0.001 { return }
+    stage.scene3d.instance(r.page, bloodshot.Transform3D.at(on_stage(646.0, 262.0, SURFACE - 0.052 + 0.10 * board)), midnight(true))
+    let told = listed(now, 8.2)
+    say(mut view, mut stage, "cast.head", line_of(r.script, "cast"), 444.0, 84.0, 21.0, ROMAN, WHITE, told)
+    let books = from_to(now, CAST + 12.5, CAST + 13.3)
+    for i in 0..2u64 {
+        let active = if i == 0 { 1.0 - books } else { books }
+        centered(r, mut view, mut stage, "cast.tab$i", line_of(r.script, "cast.tab.${i + 1}"), 752.0 + 86.0 * i.to_f32(), 87.0, 16.0, ROMAN, WHITE, told * mix(0.55, 1.0, active))
+    }
+    bar(r, mix(752.0, 838.0, books), 112.0, 52.0 * told, metal(0.72), mut stage)
+    for i in 0..10u64 {
+        let out = listed(now, 8.5 + 0.09 * i.to_f32())
+        if out <= 0.001 { continue }
+        let half = from_to(now, CAST + 12.4 + 0.07 * i.to_f32(), CAST + 13.5 + 0.07 * i.to_f32())
+        let (x, y) = (446.0 + 100.0 * (i % 5).to_f32(), 182.0 + 142.0 * (i / 5).to_f32())
+        let book = half > 0.5
+        let face = if book { half - 1.0 } else { half }
+        let at = bloodshot.Transform3D.at(on_stage(x, y, SURFACE - 0.02 + 0.11 * out + 0.25 * std.f32.sin(TAU * 0.5 * half))).compose(bloodshot.transform_axis_angle(v(0.0, 1.0, 0.0), TAU * 0.5 * face))
+        let kind = if book { (i * 3 + 4) % 10 } else { i }
+        let paint = kind % 5
+        let (cover, ink) = if paint == 0 { (enamel(), metal(0.72)) } else if paint == 1 { (rust_paint(), sand()) } else if paint == 2 { (sand(), enamel()) } else if paint == 3 { (slate(), metal(0.72)) } else { (midnight(true), sand()) }
+        stage.scene3d.instance(if book { r.book } else { r.cover }, at, cover)
+        stage.scene3d.instance(nth(r.emblems, kind), at.compose(bloodshot.Transform3D.at(v(0.0, 0.0, 0.032))).compose(bloodshot.Transform3D {}.scaled(0.42, 0.42, 0.42)), ink)
+        // A title, too small to read. Under a book, how far I am.
+        let plain = out * (1.0 - from_to(half, 0.0, 0.4))
+        bar(r, x - 6.0, y + 53.0, 70.0 * plain, slate(), mut stage)
+        bar(r, x - 18.0, y + 62.0, 46.0 * plain, slate(), mut stage)
+        let read = out * from_to(half, 0.7, 1.0)
+        bar(r, x, y + 68.0, 82.0 * read, slate(), mut stage)
+        let done = PROGRESS[i] * from_to(now, CAST + 13.8 + 0.07 * i.to_f32(), CAST + 15.0 + 0.07 * i.to_f32())
+        bar(r, x - 41.0 * (1.0 - done), y + 68.0, 82.0 * read * done, metal(0.72), mut stage)
+    }
+}
+
+/// A short flat line on the screen, `wide` stage points long.
+priv fn bar(r: Journey, x: f32, y: f32, wide: f32, mat: bloodshot.Material3D, mut stage: bloodshot.Stage) {
+    if wide < 1.0 { return }
+    stage.scene3d.instance(r.bar, bloodshot.Transform3D.at(on_stage(x, y, SURFACE + 0.100 + (if mat.metallic > 0.5 { 0.006 } else { 0.0 }))).compose(bloodshot.Transform3D {}.scaled(wide / 100.0, 1.0, 1.0)), mat)
+}
+
+/// Invented fingerprints. The third copy's is wrong until it catches up.
+priv const DIGEST: str = "7c1e a94b"
+priv const STALE: str = "7c1e 03d8"
+
+/// What QCIC watches: three copies, and a fingerprint from each.
+priv fn copies(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let synced = CAST + 21.4
+    for i in 0..3u64 {
+        let out = compared(now, 17.6 + 0.2 * i.to_f32())
+        if out <= 0.001 { continue }
+        let x = 476.0 + 170.0 * i.to_f32()
+        stage.scene3d.instance(r.copy, bloodshot.Transform3D.at(on_stage(x, 250.0, SURFACE - 0.052 + 0.10 * out)), midnight(true))
+        stage.scene3d.instance(r.cast, bloodshot.Transform3D.at(on_stage(x, 198.0, SURFACE + 0.14)).compose(bloodshot.Transform3D {}.scaled(0.42 * out, 0.42 * out, 0.42 * out)), metal(0.72))
+        centered(r, mut view, mut stage, "cast.h$i", line_of(r.script, "cast.host${i + 1}"), x, 252.0, 25.0, ROMAN, WHITE, compared(now, 18.1 + 0.2 * i.to_f32()))
+        // One letter after the other, the third one catches up.
+        let right = if i < 2 { 9u64 } else { (ui.clamp01((now - synced - 0.6) / 0.9) * 9.0).to_u64() }
+        let ink = if right < 9 { RUST } else { WHITE }
+        say(mut view, mut stage, "cast.d$i", "${DIGEST[0..right]}${STALE[right..9]}", x - r.digest * 0.5, 296.0, 17.0, CAPTION, ink, compared(now, 18.7 + 0.2 * i.to_f32()))
+    }
+    // The other two send it what it missed.
+    for i in 0..2u64 {
+        let u = (now - synced + 0.5 - 0.15 * i.to_f32()) / 1.1
+        if u <= 0.0 || u >= 1.0 { continue }
+        let along = ease(u)
+        let hop = on_stage(mix(476.0 + 170.0 * i.to_f32(), 816.0, along), 198.0, SURFACE + 0.18).add(v(0.0, 0.28 * 4.0 * along * (1.0 - along), 0.25 * 4.0 * along * (1.0 - along)))
+        ball(r, hop, 0.055 * ease(u * 6.0) * ease((1.0 - u) * 6.0), enamel(), 1.0, mut stage)
+    }
+    centered(r, mut view, mut stage, "cast.no", line_of(r.script, "cast.diverged"), 646.0, 392.0, 27.0, ITALIC, RUST, during(now, CAST + 19.6, CAST + 20.2, synced + 0.6, synced + 1.1))
+    centered(r, mut view, mut stage, "cast.yes", line_of(r.script, "cast.converged"), 646.0, 392.0, 27.0, ITALIC, WHITE, compared(now, 23.1))
 }
 
 // ---- the words ----------------------------------------------------------
@@ -1092,6 +1378,18 @@ priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails 
     }
     track.chime(at(miss(2) + 0.5), 77.78, 2000.0, 0.3, 0.3, 0.22)
     track.sweep(at(TED + 18.0), 2800.0, 600.0, 160.0, 1.0, 0.3, 0.0, 0.07)
+    // Scrobblecast: covers land one by one, turn around, and then three copies are compared.
+    track.sweep(at(CAST + 0.4), 3000.0, 160.0, 620.0, 1.0, 0.0, 0.3, 0.08)
+    track.chime(at(CAST + 3.4), 130.81, 3000.0, 0.4, 0.3, 0.22)
+    for i in 0..10u64 {
+        let pan = 0.25 * ((i % 5).to_f32() - 2.0)
+        track.tap(at(CAST + 8.7 + 0.09 * i.to_f32()), 240.0, 0.6, 70.0, 0.3, pan, 0.16)
+        track.tap(at(CAST + 13.2 + 0.07 * i.to_f32()), 330.0, 0.7, 60.0, 0.3, pan, 0.11)
+    }
+    for i in 0..3u64 { track.chime(at(CAST + 18.7 + 0.2 * i.to_f32()), if i == 2 { 311.13 } else { 293.66 }, 1200.0, 0.2, 0.3, 0.16) }
+    track.chime(at(CAST + 19.8), 77.78, 2000.0, 0.3, 0.3, 0.20)
+    for f in [146.83f64, 293.66, 440.0, 587.33] { track.chime(at(CAST + 23.1), f, 2400.0, 0.2, 0.3, 0.13) }
+    track.sweep(at(CAST + 25.8), 2800.0, 600.0, 160.0, 1.0, 0.3, 0.0, 0.07)
     track.sweep(at(WIND), 5000.0, 160.0, 1100.0, 1.2, 0.0, 0.0, 0.11)
     for f in [73.42f64, 146.83, 220.0, 293.66] { track.chime(at(WIND + 5.6), f, 3600.0, 0.3, 0.0, 0.20) }
     bloodshot.write_wav_i16(path, track.master_clean(-22.0, -2.5))?
@@ -1140,14 +1438,27 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
     let board = g.add(bloodshot.Mesh3D.slab(v(500.0 * near, 236.0 * near, 0.10), 0.03))
     let dial = g.add(dial_arc(1.0, 0.016))
     let _ = g.add(dial_arc(0.64, 0.028))
+    let cast = g.add(cast_mark())
+    let front = g.add(front())
+    let _ = g.add(front_rim())
+    let page = g.add(bloodshot.Mesh3D.slab(v(516.0 * near, 392.0 * near, 0.10), 0.03))
+    let cover = g.add(bloodshot.Mesh3D.slab(v(82.0 * near, 82.0 * near, 0.05), 0.012))
+    let book = g.add(bloodshot.Mesh3D.slab(v(82.0 * near, 118.0 * near, 0.05), 0.012))
+    let bar = g.add(bloodshot.Mesh3D.slab(v(100.0 * near, 3.5 * near, 0.016), 0.006))
+    let copy = g.add(bloodshot.Mesh3D.slab(v(156.0 * near, 210.0 * near, 0.10), 0.03))
+    let emblems = g.add(emblem(0))
+    for i in 1..10u64 { let _ = g.add(emblem(i)) }
     let wide: Map<str, f32> = Map.new()
+    for name in ["tailscale", "nats", "ted1k", "cast", "prosodio"] { measure(mut wide, line_of(script, name), ROMAN) }
+    for name in ["cast.tab.1", "cast.tab.2", "cast.host1", "cast.host2", "cast.host3"] { measure(mut wide, line_of(script, name), ROMAN) }
+    for name in ["cast.diverged", "cast.converged"] { measure(mut wide, line_of(script, name), ITALIC) }
     for name in ["ted1k.label.1", "ted1k.label.2", "ted1k.label.3", "ted1k.label.4"] { measure(mut wide, line_of(script, name), ROMAN) }
     for i in 0..4u64 { for text in [NINES[i], SAMPLES[i], MISSING[i]] { measure(mut wide, text, ROMAN) } }
     measure(mut wide, WATTS, ROMAN)
     measure(mut wide, line_of(script, "ted1k.watch"), ITALIC)
     let dust = g.image(DUST, DUST, dust_pixels())?
     let seq = bloodshot.Seq.new()
-    for (start, name) in [(0.0f32, "Motto"), (SHRINK, "Tailscale"), (31.0f32, "NATS"), (TED, "ted1k"), (WIND, "Winding")] {
+    for (start, name) in [(0.0f32, "Motto"), (SHRINK, "Tailscale"), (31.0f32, "NATS"), (TED, "ted1k"), (CAST, "Scrobblecast"), (WIND, "Winding")] {
         seq.seek(at(start))
         let _ = seq.beat(name)
     }
@@ -1160,8 +1471,9 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
             latin: line_up(script, "latin", 4, LATIN, ITALIC)
             base: bloodshot.centered_baseline_y(0.0, MOTTO * 16.0 / 13.0, MOTTO, ROMAN)
             source: bloodshot.exact_advance(line_of(script, "latin.source"), 24.0, ROMAN)
+            digest: bloodshot.exact_advance(DIGEST, 17.0, CAPTION)
             captions: line_up(script, "caption", 4, CC, CAPTION, true)
-            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, wide, script: move script
+            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, cast, front, page, cover, book, bar, copy, emblems, wide, script: move script
         }
         auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path)?] } else { [] }
     }

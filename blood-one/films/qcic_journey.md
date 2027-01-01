@@ -93,6 +93,8 @@ What QCIC watches: three copies, and a fingerprint from each. One differs, then 
 - cast: Scrobblecast
 - cast.1: What I hear,
 - cast.2: what I read.
+- cast.tab.1: Episodes
+- cast.tab.2: Books
 - cast.host1: hilbert
 - cast.host2: euler
 - cast.host3: darwin
