@@ -21,8 +21,11 @@ A [Blood](https://github.com/anomalyco/blood) workspace, for trying the language
 - [ ] QCIC ring: letters woven through it, starfield, scrollwork
 - [ ] QCIC icon: the wide-band ring at Earth's tilt (`half_width=0.15 edge=0.034
       view=23.44`) for 64 px and up. 32 px is a stretch: needs a flat version
-- [ ] QCIC explainer: watch the whole film for pacing and sound, then tweak the
-      script (see [Explainer](#explainer))
+- [ ] QCIC, the journey (the explainer, second version): watch it, tweak, render in HD
+      (see [Explainer](#explainer))
+- [ ] Journey sound: a real typewriter sample for the que-chick, and a real voice for
+      *La Conscience* (a narrator, or ElevenLabs). Time the highlight to the voice
+- [ ] iMetrical / ted1k mark: flat SVG of the two waves and the dot, low-res too
 - [ ] One shared theme for QCIC, Scrobblecast and prosodio. Agree on one short list
       of color names first, then move one site at a time
   - Dark: midnight `#0c1628`, the ring's blue, one warm metal accent
@@ -109,7 +112,10 @@ Then delete `blood-one/`.
 
 ## Explainer
 
-The script, scene by scene, is `films/qcic_story.md`. Draft render:
+There are two. `films/qcic_journey.md` and `.blood` are the current one, 2:40 long.
+`films/qcic_story.md` and `.blood` are the first draft, 77 seconds. Each film reads its
+words from its own script. Both render the same way: put the film's name in place of
+`qcic_story` here.
 
 ```bash
 cd scratch/bloodshot
@@ -121,7 +127,8 @@ BLOODSHOT_SPP=16 ./target/qcic_story --render target/qcic-story.mp4 --size 960x5
 
 - The text is laid out on 960x540 points: use `--size 960x540 --scale 1`, or
   `--size 1920x1080 --scale 2`. Other sizes misplace it
-- It runs on a Mac only: it uses the system's Avenir Next, Georgia and Menlo
+- It runs on a Mac only: the draft uses the system's Avenir Next, Georgia and Menlo,
+  the journey uses Menlo and `films/fonts/` (EB Garamond, SIL Open Font License)
 - The letters Q, C and I are outlines from EB Garamond (SIL Open Font License)
 - Not in it yet: checksums of archives, the "unverifiable" gray state
 

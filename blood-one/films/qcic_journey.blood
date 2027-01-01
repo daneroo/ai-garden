@@ -375,6 +375,7 @@ pub struct Journey {
     /// Ten drawings for covers.
     priv emblems: bloodshot.MeshId
     priv pilcrow: bloodshot.MeshId
+    priv arcs: bloodshot.MeshId
     priv mark: bloodshot.MeshId
     priv poem: Vec<Word>
     /// Width of a fingerprint.
@@ -1152,11 +1153,14 @@ priv fn front_rim() -> bloodshot.Mesh3D {
     m
 }
 
+/// How long one dome lives, in seconds. Three are on their way at any time.
+priv const BEAT: f32 = 3.9
+
 /// Solid domes that leave `from` toward `angle`, one after the other. They grow, and
 /// crumble away with distance.
 priv fn broadcast(r: Journey, from: bloodshot.V3, angle: f32, least: f32, reach: f32, now: f32, strength: f32, mut stage: bloodshot.Stage) {
     for i in 0..3u64 {
-        let along = fract(now / 3.9 + i.to_f32() / 3.0)
+        let along = fract(now / BEAT + i.to_f32() / 3.0)
         let worn = std.f32.max(ui.clamp01((along - 0.45) / 0.5), 1.0 - strength)
         if worn >= 0.98 { continue }
         let size = mix(least, reach, along)
@@ -1281,6 +1285,16 @@ priv fn copies(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mu
 priv const PROSE: f32 = 95.6
 priv const PILCROW: str = "<svg viewBox=\"0 0 86.4 60\"><path fill=\"#fff\" d=\"M16 0H46V60H37V9H31V60H22V32H16A16 16 0 0 1 16 0Z\"/></svg>"
 
+/// One of the logo's three arcs. They share a center, and so do the domes that leave them.
+priv const HEART: bloodshot.V3 = bloodshot.V3 { x: 0.089633, y: 0.116667, z: 0.0 }
+priv fn wave(ring: u64, thick: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let u: f32 = 1.0 / 60.0
+    let sweep = 48.0 * TAU / 360.0
+    add_arc(mut m, HEART, (9.0 + ring.to_f32() * 12.6) * u, 0.0 - sweep, sweep, thick * u)
+    m
+}
+
 /// A word of the poem: its line, its place on the stage, and when it is read.
 priv struct Word { priv text: str, priv line: u64, priv x: f32, priv wide: f32, priv from: f32, priv to: f32 }
 priv const LINES: u64 = 5
@@ -1322,12 +1336,18 @@ priv fn prosodio(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, 
     if shown <= 0.01 || visit(now).app != 2 { return }
     // The pilcrow speaks. Then it takes its place at the top of the page.
     let seat = during(now, PROSE + 7.6, PROSE + 8.9, PROSE + 32.9, PROSE + 34.0)
-    let middle = CLOSE.add(v(-0.42, 0.0, 0.0)).mul(1.0 - seat).add(on_stage(424.0, 99.0, SURFACE + 0.13).mul(seat))
+    let loud = during(now, PROSE + 4.4, PROSE + 5.2, PROSE + 7.0, PROSE + 7.7)
+    let middle = CLOSE.add(v(-0.42, 0.0, 0.0)).mul(1.0 - seat).add(on_stage(421.0, 99.0, SURFACE + 0.13).mul(seat))
     let size = mix(1.25, 0.15, seat) * shown
-    let sway = bloodshot.transform_axis_angle(v(0.0, 1.0, 0.0), 0.30 * std.f32.sin((now - PROSE) * 0.9) * (1.0 - seat))
-    stage.scene3d.instance(r.pilcrow, bloodshot.Transform3D.at(middle).compose(sway).compose(bloodshot.Transform3D {}.scaled(size, size, size)), metal(0.72))
-    let loud = during(now, PROSE + 4.2, PROSE + 5.0, PROSE + 7.0, PROSE + 7.7)
-    if loud > 0.0 { broadcast(r, middle.add(v(0.05, 0.0, 0.0)), 0.0, 0.45, 1.75, now, loud, mut stage) }
+    let sway = bloodshot.transform_axis_angle(v(0.0, 1.0, 0.0), 0.30 * std.f32.sin((now - PROSE) * 0.9) * (1.0 - seat) * (1.0 - loud))
+    let logo = bloodshot.Transform3D.at(middle).compose(sway).compose(bloodshot.Transform3D {}.scaled(size, size, size))
+    stage.scene3d.instance(r.pilcrow, logo, metal(0.72))
+    // Each dome that leaves runs out through the three arcs first.
+    for i in 0..3u64 {
+        let since = fract(now * 3.0 / BEAT + 0.13 * (3.0 - i.to_f32())) * BEAT / 3.0
+        stage.scene3d.instance(nth(r.arcs, i), logo, metal(0.72 + 0.55 * loud * std.f32.exp(0.0 - since * 5.0)))
+    }
+    if loud > 0.0 { broadcast(r, logo.point(HEART), 0.0, 0.57 * size, 1.80, now, loud, mut stage) }
     reader(r, now, mut view, mut stage)
 }
 
@@ -1336,7 +1356,7 @@ priv fn reader(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mu
     if board <= 0.001 { return }
     stage.scene3d.instance(r.page, bloodshot.Transform3D.at(on_stage(646.0, 262.0, SURFACE - 0.052 + 0.10 * board)), midnight(true))
     let told = paged(now, 8.6)
-    say(mut view, mut stage, "poem.title", line_of(r.script, "poem.title"), 446.0, 86.0, 18.0, ROMAN, MIST, told)
+    say(mut view, mut stage, "poem.title", line_of(r.script, "poem.title"), 450.0, 86.0, 18.0, ROMAN, MIST, told)
     let chapter = line_of(r.script, "poem.chapter")
     say(mut view, mut stage, "poem.chapter", chapter, 884.0 - (r.wide.get(chapter) ?? 100.0) * 0.18, 86.0, 18.0, ITALIC, MIST, told)
     for i in 0..r.poem.len() {
@@ -1620,6 +1640,8 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
     let emblems = g.add(emblem(0))
     for i in 1..10u64 { let _ = g.add(emblem(i)) }
     let pilcrow = g.add(solid(PILCROW, 1.0, 60.0, 0.16)?)
+    let arcs = g.add(wave(0, 3.6))
+    for i in 1..3u64 { let _ = g.add(wave(i, 3.6)) }
     let mark = g.add(bloodshot.Mesh3D.slab(v(100.0 * near, 28.0 * near, 0.012), 0.005))
     let wide: Map<str, f32> = Map.new()
     for name in ["poem.chapter", "prosodio.watch", "end"] { measure(mut wide, line_of(script, name), ITALIC) }
@@ -1649,7 +1671,7 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
             poem: read_aloud(script)
             digest: bloodshot.exact_advance(DIGEST, 17.0, CAPTION)
             captions: line_up(script, "caption", 4, CC, CAPTION, true)
-            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, cast, front, page, cover, book, bar, copy, emblems, pilcrow, mark, wide, script: move script
+            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, cast, front, page, cover, book, bar, copy, emblems, pilcrow, arcs, mark, wide, script: move script
         }
         auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path, spoken)?] } else { [] }
     }
