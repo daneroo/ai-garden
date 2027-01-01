@@ -1,0 +1,453 @@
+/// QCIC ring. Seven enamel ribbons with metal edges wind through an open torus.
+/// Each ribbon closes after one trip around the ring and one through the hole.
+/// The torus axis is +Z, toward the camera. Major radius 1 = one scene unit.
+namespace bloodshot.qcic_ring
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv const RIBBONS: u64 = 7
+priv const STEPS: u64 = 200
+priv const TAU: f32 = 6.2831853
+priv const OUTER: f32 = 1.443
+/// Six loops a minute: the pace of slow, calm breathing.
+priv const LOOP_MS: u64 = 10000
+/// The Earth's axial tilt, in degrees. (Saturn, the one with rings: 26.7.)
+priv const EARTH_TILT: f64 = 23.44
+/// 1 / sqrt(5): the ring's outer radius is the golden ratio squared times its hole's.
+priv const GOLDEN_TUBE: f64 = 0.4472136
+/// One ribbon's share of seven. The lids close by half of it.
+priv const PINCH: f64 = 0.1428571
+priv const LIDS: f64 = 0.9285714
+priv const RUST: bloodshot.V3 = bloodshot.V3 { x: 0.72, y: 0.22, z: 0.07 }
+priv const GOLD: bloodshot.V3 = bloodshot.V3 { x: 0.92, y: 0.64, z: 0.25 }
+
+@derive(Copy)
+priv struct Settings {
+    tube: f32
+    half_width: f32
+    tilt: f32
+    crown: f32
+    metal_roughness: f32
+    gloss: f32
+    metal: f32
+    nod: f32
+    aged: f32
+    edge: f32
+    almond: f32
+    lid: f32
+    blink: f32
+    drift: f32
+    flow: f32
+    winds: f32
+    twist: f32
+    taper: f32
+    scales: f32
+    inner: f32
+    pupil: f32
+    size: f32
+    alert: bool
+    mask: bool
+    poses: u64
+    view: f32
+    shown: u64
+}
+
+/// A lane across the ribbon: `from..to` in half-widths, `lift` above its middle.
+@derive(Copy)
+priv struct Lane { from: f32, to: f32, lift: f32, outward: bool }
+
+/// A point on ribbon `ribbon`, `t` radians along it, `across` in scene units
+/// from its centerline and `lift` off its face.
+priv fn on_ribbon(s: Settings, ribbon: u64, t: f32, across: f32, lift: f32) -> bloodshot.V3 {
+    let around = TAU * ribbon.to_f32() / RIBBONS.to_f32() + t + s.flow
+    let ct = std.f32.cos(around)
+    let st = std.f32.sin(around)
+    let cp = std.f32.cos(t * s.winds)
+    let sp = std.f32.sin(t * s.winds)
+    let dip = s.tube * s.winds
+    let reach = 1.0 + s.tube * cp
+    let center = v(reach * ct, reach * st, s.tube * sp)
+    let normal = v(cp * ct, cp * st, sp)
+    let along = v(
+        0.0 - dip * sp * ct - reach * st,
+        0.0 - dip * sp * st + reach * ct,
+        dip * cp,
+    ).unit()
+    let wide = normal.cross(along)
+    // Tilt lifts one edge, so neighbours overlap like blades.
+    // A half twist per lap swaps the two edges: one side, like a Mobius strip.
+    let turn = s.tilt + s.twist * t * 0.5
+    let c = std.f32.cos(turn)
+    let k = std.f32.sin(turn)
+    let w = wide.mul(c).add(normal.mul(k))
+    let n = normal.mul(c).sub(wide.mul(k))
+    eye_shape(s, center.add(w.mul(across)).add(n.mul(lift - s.crown * across * across)))
+}
+
+/// Half the ribbon width at `t`. Taper narrows it inside the hole; scales cut it
+/// into a chain of triangles.
+priv fn half_width_at(s: Settings, t: f32) -> f32 {
+    let petal = 1.0 - s.taper * (0.5 - 0.5 * std.f32.cos(t * s.winds))
+    let along = t / TAU * s.scales
+    let tooth = if s.scales >= 1.0 { 1.0 - 0.94 * (along - std.f32.floor(along)) } else { 1.0 }
+    s.half_width * petal * tooth
+}
+
+/// Keep the outer size fixed as the tube grows, pinch the left and right ends
+/// into the corners of an eye, and lower the lids. The lids press hardest on the
+/// rim, so the pupil stays rounder than the eye. A blink presses everything flat.
+priv fn eye_shape(s: Settings, p: bloodshot.V3) -> bloodshot.V3 {
+    let fit = s.size * OUTER / (1.0 + s.tube)
+    let x = p.x * fit
+    let y = p.y * fit
+    let reach = x / OUTER
+    let rim = ui.clamp01(std.f32.sqrt(x * x + y * y) / OUTER)
+    let press = 1.0 - (1.0 - s.lid) * (0.45 + 0.55 * rim)
+    let corner = 1.0 - s.almond * reach * reach
+    v(x * (1.0 + 0.22 * s.almond), y * press * corner * (1.0 - 0.9 * s.blink), p.z * fit)
+}
+
+priv fn add_lane(mut m: bloodshot.Mesh3D, s: Settings, ribbon: u64, lane: Lane) {
+    let cols: u64 = 6
+    let eps: f32 = 0.004
+    let base = m.positions.len()
+    for i in 0..=STEPS {
+        let t = TAU * i.to_f32() / STEPS.to_f32()
+        for j in 0..=cols {
+            let f = j.to_f32() / cols.to_f32()
+            let a = half_width_at(s, t) * (lane.from + (lane.to - lane.from) * f)
+            let du = on_ribbon(s, ribbon, t + eps, a, lane.lift).sub(on_ribbon(s, ribbon, t - eps, a, lane.lift))
+            let da = on_ribbon(s, ribbon, t, a + eps, lane.lift).sub(on_ribbon(s, ribbon, t, a - eps, lane.lift))
+            let out = du.cross(da).unit()
+            m.vertex(on_ribbon(s, ribbon, t, a, lane.lift), if lane.outward { out } else { out.mul(-1.0) }, f, t)
+        }
+    }
+    let row = cols + 1
+    for i in 0..STEPS {
+        for j in 0..cols {
+            let a = base + i * row + j
+            let b = a + row
+            if lane.outward {
+                m.triangle(a, b, a + 1)
+                m.triangle(a + 1, b, b + 1)
+            } else {
+                m.triangle(a, a + 1, b)
+                m.triangle(a + 1, b + 1, b)
+            }
+        }
+    }
+}
+
+/// A round metal wire running along the ribbon at `across` half-widths.
+priv fn add_wire(mut m: bloodshot.Mesh3D, s: Settings, ribbon: u64, across: f32, lift: f32, radius: f32) {
+    let sides: u64 = 10
+    let base = m.positions.len()
+    for i in 0..=STEPS {
+        let t = TAU * i.to_f32() / STEPS.to_f32()
+        let a = half_width_at(s, t) * across
+        let middle = on_ribbon(s, ribbon, t, a, lift)
+        for j in 0..=sides {
+            let turn = TAU * j.to_f32() / sides.to_f32()
+            let p = on_ribbon(s, ribbon, t, a + radius * std.f32.cos(turn), lift + radius * std.f32.sin(turn))
+            m.vertex(p, p.sub(middle).unit(), j.to_f32() / sides.to_f32(), t)
+        }
+    }
+    let row = sides + 1
+    for i in 0..STEPS {
+        for j in 0..sides {
+            let p = base + i * row + j
+            let q = p + row
+            m.triangle(p, q, p + 1)
+            m.triangle(p + 1, q, q + 1)
+        }
+    }
+}
+
+/// The small ring inside the pupil: round, and turning the other way.
+priv fn watcher(s: Settings) -> Settings {
+    Settings { almond: 0.0, lid: 1.0, size: s.inner, flow: 0.0 - s.flow, edge: s.edge * 1.2, ..s }
+}
+
+/// Both faces of ribbons `from..to`.
+priv fn add_bands(mut m: bloodshot.Mesh3D, s: Settings, from: u64, to: u64) {
+    for ribbon in from..to {
+        add_lane(mut m, s, ribbon, Lane { from: -1.0, to: 1.0, lift: 0.007, outward: true })
+        add_lane(mut m, s, ribbon, Lane { from: -1.0, to: 1.0, lift: -0.007, outward: false })
+    }
+}
+
+priv fn bands(s: Settings, from: u64, to: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    add_bands(mut m, s, from, to)
+    if from > 0 && s.inner > 0.0 { add_bands(mut m, watcher(s), 0, RIBBONS) }
+    m
+}
+
+priv fn add_wires(mut m: bloodshot.Mesh3D, s: Settings) {
+    for ribbon in 0..s.shown {
+        add_wire(mut m, s, ribbon, -1.0, 0.0, s.edge)
+        add_wire(mut m, s, ribbon, 1.0, 0.0, s.edge)
+    }
+}
+
+priv fn wires(s: Settings) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    add_wires(mut m, s)
+    if s.inner > 0.0 { add_wires(mut m, watcher(s)) }
+    m
+}
+
+priv fn backdrop() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let n = v(0.0, 0.0, 1.0)
+    m.vertex(v(-14.0, -9.0, -3.2), n, 0.0, 0.0)
+    m.vertex(v(14.0, -9.0, -3.2), n, 1.0, 0.0)
+    m.vertex(v(14.0, 9.0, -3.2), n, 1.0, 1.0)
+    m.vertex(v(-14.0, 9.0, -3.2), n, 0.0, 1.0)
+    m.triangle(0, 1, 2)
+    m.triangle(0, 2, 3)
+    m
+}
+
+priv fn controls(mut p: bloodshot.FilmParams) -> Settings fails { bloodshot.Error } {
+    let tube = p.float(bloodshot.FloatParam {
+        name: "tube", domain: .Look, initial: GOLDEN_TUBE, min: 0.2, max: 0.8, help: "Tube radius of the ring"
+    })?
+    let width = p.float(bloodshot.FloatParam {
+        name: "half_width", domain: .Look, initial: 0.104, min: 0.04, max: 0.25, help: "Half the ribbon width"
+    })?
+    let tilt = p.float(bloodshot.FloatParam {
+        name: "tilt", domain: .Look, initial: 0.0, min: -1.2, max: 1.2, help: "Blade tilt of each ribbon, radians"
+    })?
+    let crown = p.float(bloodshot.FloatParam {
+        name: "crown", domain: .Look, initial: 1.1, min: 0.0, max: 4.0, help: "Curvature across each ribbon"
+    })?
+    let rough = p.float(bloodshot.FloatParam {
+        name: "metal_roughness", domain: .Look, initial: 0.34, min: 0.05, max: 0.8, help: "Metal: low is polished"
+    })?
+    let gloss = p.float(bloodshot.FloatParam {
+        name: "gloss", domain: .Look, initial: 0.25, min: 0.0, max: 1.0, help: "Enamel: 0 matte, 1 wet lacquer"
+    })?
+    let metal = p.float(bloodshot.FloatParam {
+        name: "metal", domain: .Look, initial: 0.3, min: 0.0, max: 1.0, help: "Edges and ball: 0 rust, 1 yellow gold"
+    })?
+    let aged = p.float(bloodshot.FloatParam {
+        name: "aged", domain: .Look, initial: 0.5, min: 0.0, max: 0.8, help: "Darken the metal; 0 is new, 0.5 is the picker's aged row"
+    })?
+    let nod = p.float(bloodshot.FloatParam {
+        name: "nod", domain: .Look, initial: EARTH_TILT, min: 0.0, max: 80.0, help: "Rock toward and away from the viewer, degrees"
+    })?
+    let edge = p.float(bloodshot.FloatParam {
+        name: "edge", domain: .Look, initial: 0.02, min: 0.005, max: 0.05, help: "Radius of the metal edges"
+    })?
+    let almond = p.float(bloodshot.FloatParam {
+        name: "almond", domain: .Look, initial: PINCH, min: 0.0, max: 1.0, help: "0 round ring, 1 pointed eye corners"
+    })?
+    let lid = p.float(bloodshot.FloatParam {
+        name: "lid", domain: .Look, initial: LIDS, min: 0.03, max: 1.0, help: "1 open, near 0 shut"
+    })?
+    let poses = p.float(bloodshot.FloatParam {
+        name: "poses", domain: .Look, initial: 1.0, min: 1.0, max: 240.0, help: "1 spins a fixed ring, 240 animates a full loop at 24 fps"
+    })?
+    let winds = p.float(bloodshot.FloatParam {
+        name: "winds", domain: .Look, initial: 1.0, min: 1.0, max: 5.0, help: "Trips through the hole per lap, whole numbers"
+    })?
+    let twist = p.float(bloodshot.FloatParam {
+        name: "twist", domain: .Look, initial: 0.0, min: 0.0, max: 4.0, help: "Half twists per lap; 1 is a Mobius strip"
+    })?
+    let taper = p.float(bloodshot.FloatParam {
+        name: "taper", domain: .Look, initial: 0.0, min: 0.0, max: 0.95, help: "Narrow the ribbons inside the hole, like petals"
+    })?
+    let scales = p.float(bloodshot.FloatParam {
+        name: "scales", domain: .Look, initial: 0.0, min: 0.0, max: 40.0, help: "Cut each ribbon into this many triangles"
+    })?
+    let inner = p.float(bloodshot.FloatParam {
+        name: "inner", domain: .Look, initial: 0.0, min: 0.0, max: 0.6, help: "Size of a second ring inside the pupil"
+    })?
+    let pupil = p.float(bloodshot.FloatParam {
+        name: "pupil", domain: .Look, initial: 0.0, min: 0.0, max: 0.6, help: "Radius of a polished ball in the pupil"
+    })?
+    let alert = p.float(bloodshot.FloatParam {
+        name: "alert", domain: .Look, initial: 0.0, min: 0.0, max: 1.0, help: "0 only breathes, 1 plays a ribbon drifting and the blink"
+    })?
+    let mask = p.float(bloodshot.FloatParam {
+        name: "mask", domain: .Look, initial: 0.0, min: 0.0, max: 1.0, help: "1 draws a white shape on black, to cut out the background"
+    })?
+    let view = p.float(bloodshot.FloatParam {
+        name: "view", domain: .Camera, initial: 0.0, min: -90.0, max: 90.0, help: "Lean the ring back, degrees"
+    })?
+    let shown = p.float(bloodshot.FloatParam {
+        name: "shown", domain: .Look, initial: 7.0, min: 1.0, max: 7.0, help: "How many of the seven ribbons to draw"
+    })?
+    Settings {
+        tube: tube.to_f32(), half_width: width.to_f32(), tilt: tilt.to_f32()
+        crown: crown.to_f32(), metal_roughness: rough.to_f32(), gloss: gloss.to_f32(), metal: metal.to_f32(), nod: nod.to_f32(), aged: aged.to_f32(), edge: edge.to_f32()
+        almond: almond.to_f32(), lid: lid.to_f32(), blink: 0.0, drift: 0.0, flow: 0.0, size: 1.0, alert: alert > 0.5, mask: mask > 0.5
+        winds: std.f32.floor(winds.to_f32() + 0.5), twist: std.f32.floor(twist.to_f32() + 0.5)
+        taper: taper.to_f32(), scales: std.f32.floor(scales.to_f32() + 0.5)
+        inner: inner.to_f32(), pupil: pupil.to_f32()
+        poses: poses.to_u64()
+        view: view.to_f32(), shown: shown.to_u64()
+    }
+}
+
+@derive(Copy)
+pub struct Ring {
+    priv settings: Settings
+    priv first: bloodshot.MeshId
+    priv wall: bloodshot.MeshId
+    priv ball: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+}
+
+priv fn enamel(gloss: f32, color: bloodshot.V3) -> bloodshot.Material3D {
+    bloodshot.Material3D {
+        albedo: color, roughness: 0.62 - 0.2 * gloss
+        clearcoat: gloss, coat_roughness: 0.45 - 0.32 * gloss
+    }
+}
+
+/// 0 to 1 and back: rises over `a..b`, falls over `c..d`.
+priv fn pulse(x: f32, a: f32, b: f32, c: f32, d: f32) -> f32 {
+    bloodshot.smoother(ui.clamp01((x - a) / (b - a))) - bloodshot.smoother(ui.clamp01((x - c) / (d - c)))
+}
+
+/// At rest: the ring turns and rocks toward and away from the viewer. The pinch
+/// peaks with each lean and is gone when the ring faces front.
+priv fn breathe(s: Settings, x: f32) -> Settings {
+    let pinch = 0.5 - 0.5 * std.f32.cos(2.0 * TAU * x)
+    Settings {
+        almond: s.almond * pinch
+        lid: 1.0 - (1.0 - s.lid) * pinch
+        view: s.view + s.nod * std.f32.sin(TAU * x)
+        flow: 2.0 * TAU / RIBBONS.to_f32() * x
+        ..s
+    }
+}
+
+priv fn moving(s: Settings, x: f32) -> Settings { if s.alert { story(s, x) } else { breathe(s, x) } }
+
+/// The story at `x` of the loop, 0..1. The ring leans over to show its form,
+/// takes on a hint of an eye, sees one ribbon drift, focuses on it, blinks and is whole.
+priv fn story(s: Settings, x: f32) -> Settings {
+    let lean = pulse(x, 0.05, 0.17, 0.25, 0.37)
+    let eye = pulse(x, 0.37, 0.48, 0.87, 0.98)
+    let drift = pulse(x, 0.50, 0.55, 0.705, 0.71)
+    let focus = pulse(x, 0.55, 0.64, 0.74, 0.84)
+    let blink = pulse(x, 0.675, 0.705, 0.71, 0.75)
+    Settings {
+        view: s.view + 60.0 * lean
+        almond: s.almond * eye
+        lid: 1.0 - (1.0 - s.lid) * eye
+        tube: s.tube + (0.56 - s.tube) * focus
+        tilt: s.tilt + 0.15 * focus
+        inner: s.inner * (1.0 - 0.5 * focus), pupil: s.pupil * (1.0 - 0.5 * focus)
+        flow: 2.0 * TAU / RIBBONS.to_f32() * x
+        blink, drift
+        ..s
+    }
+}
+
+/// One seventh of a turn per loop: the next ribbon lands where the last began.
+priv fn pose(view: f32, x: f32) -> bloodshot.Transform3D {
+    let turn = TAU / RIBBONS.to_f32() * x
+    let spin = bloodshot.transform_axis_angle(v(0.0, 0.0, 1.0), turn)
+    bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), 0.0 - view * TAU / 360.0).compose(spin)
+}
+
+impl bloodshot.Painter for Ring {
+    fn draw(r: Ring, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("ring", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let lens = bloodshot.Camera3D.photograph(
+                bloodshot.v3(0.0, 0.0, 9.0), bloodshot.v3(0.0, 0.0, 0.0), 8.6, 0.24, 0.686, 16.0,
+            )
+            stage.scene3d.begin_shutter(lens, lens, bloodshot.Trace3D {
+                spp: 64u32, bounces: 6u32, sample_key: .Some(77u64), denoise_passes: 3u32
+                environment: if r.settings.mask { bloodshot.v3(0.0, 0.0, 0.0) } else { bloodshot.v3(0.010, 0.016, 0.034) }
+                exposure: 1.2
+            })
+            let t = bloodshot.secs(sample.t_ns)
+            let poses = r.settings.poses
+            let x = bloodshot.secs(sample.t_ns) / bloodshot.secs(bloodshot.ms(LOOP_MS))
+            let poses = r.settings.poses
+            let now = if poses > 1 { moving(r.settings, x) } else { r.settings }
+            let at = pose(now.view, if poses > 1 { 0.0 } else { x })
+            let shape = r.first.index + 3u32 * ((x * poses.to_f32() + 0.01).to_u64() % poses).to_u32()
+            let gloss = r.settings.gloss
+            let blue = bloodshot.v3(0.010, 0.040, 0.165)
+            let seen = bloodshot.V3.lerp(blue, bloodshot.v3(0.62, 0.13, 0.025), now.drift)
+            let metal = bloodshot.MeshId { index: shape + 2u32 }
+            if r.settings.mask {
+                let white = bloodshot.Material3D { albedo: bloodshot.v3(1.0, 1.0, 1.0), emission: bloodshot.v3(20.0, 20.0, 20.0) }
+                for part in 0..3u32 { stage.scene3d.instance(bloodshot.MeshId { index: shape + part }, at, white.clone()) }
+                return
+            }
+            stage.scene3d.instance(bloodshot.MeshId { index: shape }, at, enamel(gloss, seen))
+            stage.scene3d.instance(bloodshot.MeshId { index: shape + 1u32 }, at, enamel(gloss, blue))
+            if now.pupil > 0.0 {
+                let size = now.pupil
+                let ball = bloodshot.Transform3D {}.scaled(size, size * (1.0 - 0.9 * now.blink), size)
+                stage.scene3d.instance(r.ball, ball, bloodshot.Material3D {
+                    albedo: bloodshot.V3.lerp(RUST, GOLD, r.settings.metal).mul(1.0 - r.settings.aged), metallic: 1.0
+                    roughness: r.settings.metal_roughness
+                })
+            }
+            stage.scene3d.instance(metal, at, bloodshot.Material3D {
+                albedo: bloodshot.V3.lerp(RUST, GOLD, r.settings.metal).mul(1.0 - r.settings.aged), metallic: 1.0
+                roughness: r.settings.metal_roughness
+            })
+            stage.scene3d.instance(r.wall, bloodshot.Transform3D {}, bloodshot.Material3D {
+                albedo: bloodshot.v3(0.005, 0.013, 0.038), roughness: 0.9
+            })
+            let up = bloodshot.v3(0.0, 1.0, 0.0)
+            let middle = bloodshot.v3(0.0, 0.0, 0.0)
+            stage.scene3d.area_light(r.card, bloodshot.v3(-3.6, 3.9, 4.6), middle, up, 2.6, 2.6, bloodshot.v3(230.0, 186.0, 136.0))
+            stage.scene3d.area_light(r.card, bloodshot.v3(4.6, 1.2, 2.2), middle, up, 0.8, 4.2, bloodshot.v3(92.0, 112.0, 150.0))
+            stage.scene3d.area_light(r.card, bloodshot.v3(0.6, -4.6, 2.4), middle, up, 3.6, 0.7, bloodshot.v3(96.0, 62.0, 38.0))
+            // Broad, weak front fill: opens up the far ribbons seen through the gaps.
+            stage.scene3d.area_light(r.card, bloodshot.v3(1.8, 2.6, 8.0), middle, up, 5.0, 4.0, bloodshot.v3(150.0, 150.0, 165.0))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.05, bloom_threshold: 1.3, bloom_intensity: 0.05
+                bloom_radius_px: 16.0, vignette: 0.22
+            })
+        }
+    }
+}
+
+priv fn film(s: Settings) -> bloodshot.Scene<Ring> fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let wall = g.add(backdrop())
+    let ball = g.add(bloodshot.Mesh3D.sphere(1.0, 5))
+    let card = g.add(bloodshot.Mesh3D.panel())
+    // Each pose adds three meshes: the ribbon that drifts, the others, the metal.
+    let first = bloodshot.MeshId { index: card.index + 1u32 }
+    for i in 0..s.poses {
+        let now = if s.poses > 1 { moving(s, i.to_f32() / s.poses.to_f32()) } else { s }
+        let _ = g.add(bands(now, 0, 1))
+        // A mesh can't be empty, so a lone ribbon is simply laid down twice.
+        let _ = g.add(bands(now, if s.shown > 1 { 1 } else { 0 }, s.shown))
+        let _ = g.add(wires(now))
+    }
+    let rig = Ring { settings: s, first, wall, ball, card }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Turn")
+    seq.seek(bloodshot.ms(LOOP_MS))
+    bloodshot.Scene<Ring> {
+        title: "QCIC ring", duration_ns: bloodshot.ms(LOOP_MS), rig: move rig, geometry: move g
+        spec: bloodshot.CanvasSpec { trace_detail: 2u32, ..bloodshot.CanvasSpec.hd1080p60() }, tl: seq.compile_timeline()?, audio: []
+    }
+}
+
+priv fn bind_controls(mut p: bloodshot.FilmParams) -> Result<Settings, bloodshot.Error> {
+    try { .Ok(controls(mut p)?) } catch { e => .Err(e) }
+}
+
+priv fn build_film(s: Settings) -> Result<bloodshot.Scene<Ring>, bloodshot.Error> {
+    try { .Ok(film(s)?) } catch { e => .Err(e) }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        bloodshot.run_parametric_cli(std.os.args(), bind_controls, build_film)
+    }
+}

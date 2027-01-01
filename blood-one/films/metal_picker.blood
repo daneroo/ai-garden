@@ -1,0 +1,68 @@
+/// A metal color picker: one ball per mix, under the same lights as the QCIC ring.
+/// Columns go from rust to gold by 0.15. Rows: polished, satin, brushed, aged.
+namespace bloodshot.metal_picker
+
+priv const COLUMNS: u64 = 6
+priv const ROWS: u64 = 4
+priv const RUST: bloodshot.V3 = bloodshot.V3 { x: 0.72, y: 0.22, z: 0.07 }
+priv const GOLD: bloodshot.V3 = bloodshot.V3 { x: 0.92, y: 0.64, z: 0.25 }
+
+@derive(Copy)
+pub struct Tray { priv ball: bloodshot.MeshId, priv card: bloodshot.MeshId }
+
+priv fn metal(column: u64, row: u64) -> bloodshot.Material3D {
+    let mix = bloodshot.V3.lerp(RUST, GOLD, 0.15 * column.to_f32())
+    let roughness: f32 = match row { 0 => 0.1, 1 => 0.24, 2 => 0.42, _ => 0.34 }
+    let albedo = if row == 3 { mix.mul(0.5) } else { mix }
+    bloodshot.Material3D { albedo, metallic: 1.0, roughness }
+}
+
+impl bloodshot.Painter for Tray {
+    fn draw(r: Tray, _sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("tray", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let middle = bloodshot.v3(0.0, 0.0, 0.0)
+            let up = bloodshot.v3(0.0, 1.0, 0.0)
+            let lens = bloodshot.Camera3D.photograph(bloodshot.v3(0.0, 0.0, 9.0), middle, 8.8, 0.24, 0.686, 16.0)
+            stage.scene3d.begin_shutter(lens, lens, bloodshot.Trace3D {
+                spp: 64u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32
+                environment: bloodshot.v3(0.010, 0.016, 0.034), exposure: 1.2
+            })
+            for row in 0..ROWS {
+                for column in 0..COLUMNS {
+                    let at = bloodshot.v3(-1.85 + 0.8 * column.to_f32(), 0.9 - 0.7 * row.to_f32(), 0.0)
+                    stage.scene3d.instance(r.ball, bloodshot.Transform3D.at(at), metal(column, row))
+                }
+            }
+            stage.scene3d.area_light(r.card, bloodshot.v3(-3.6, 3.9, 4.6), middle, up, 2.6, 2.6, bloodshot.v3(230.0, 186.0, 136.0))
+            stage.scene3d.area_light(r.card, bloodshot.v3(4.6, 1.2, 2.2), middle, up, 0.8, 4.2, bloodshot.v3(92.0, 112.0, 150.0))
+            stage.scene3d.area_light(r.card, bloodshot.v3(0.6, -4.6, 2.4), middle, up, 3.6, 0.7, bloodshot.v3(96.0, 62.0, 38.0))
+            stage.scene3d.area_light(r.card, bloodshot.v3(1.8, 2.6, 8.0), middle, up, 5.0, 4.0, bloodshot.v3(150.0, 150.0, 165.0))
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { log_contrast: 1.05 })
+        }
+    }
+}
+
+priv fn film() -> bloodshot.Scene<Tray> fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let tray = Tray { ball: g.add(bloodshot.Mesh3D.sphere(0.3, 5)), card: g.add(bloodshot.Mesh3D.panel()) }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Tray")
+    seq.seek(bloodshot.ms(1000))
+    bloodshot.Scene<Tray> {
+        title: "Metal picker", duration_ns: bloodshot.ms(1000), rig: move tray, geometry: move g
+        spec: bloodshot.CanvasSpec { trace_detail: 2u32, ..bloodshot.CanvasSpec.hd1080p60() }
+        tl: seq.compile_timeline()?, audio: []
+    }
+}
+
+priv fn no_controls(mut _p: bloodshot.FilmParams) -> Result<bool, bloodshot.Error> { .Ok(true) }
+
+priv fn build_film(_on: bool) -> Result<bloodshot.Scene<Tray>, bloodshot.Error> {
+    try { .Ok(film()?) } catch { e => .Err(e) }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        bloodshot.run_parametric_cli(std.os.args(), no_controls, build_film)
+    }
+}
