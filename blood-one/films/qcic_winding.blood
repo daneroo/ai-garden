@@ -1,0 +1,315 @@
+/// Winding test: seven apps in a circle, each wired to its next two neighbors, make
+/// fourteen strands. Each pair winds into the two edges of one ribbon of the QCIC ring,
+/// and the app melts between them like enamel between the wires of a cloisonne.
+/// A study for qcic_story.blood: the same ring, materials and light.
+namespace bloodshot.qcic_winding
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv const TAU: f32 = 6.2831853
+priv const RIBBONS: u64 = 7
+priv const TUBE: f32 = 0.4472136
+priv const FIT: f32 = 0.9970944
+priv const HALF_WIDTH: f32 = 0.104
+priv const EDGE: f32 = 0.02
+priv const EARTH_TILT: f32 = 23.44
+priv const LENGTH_S: f32 = 12.0
+/// How far out the apps stand, before the winding.
+priv const CIRCLE: f32 = 1.5
+/// Steps along a strand, points around it, and points across a band.
+priv const ROWS: u64 = 200
+priv const SIDES: u64 = 10
+priv const ACROSS: u64 = 6
+
+priv fn ease(x: f32) -> f32 { let c = ui.clamp01(x); c * c * c * (c * (c * 6.0 - 15.0) + 10.0) }
+priv fn from_to(t: f32, a: f32, b: f32) -> f32 { ease((t - a) / (b - a)) }
+priv fn mix(a: f32, b: f32, x: f32) -> f32 { a + (b - a) * x }
+
+// ---- the ring, finished -------------------------------------------------
+
+/// A point `t` radians along a ribbon, `across` from its middle, `lift` off its face.
+priv fn on_ribbon(ribbon: u64, t: f32, across: f32, lift: f32) -> bloodshot.V3 {
+    let around = TAU * ribbon.to_f32() / RIBBONS.to_f32() + t
+    let ct = std.f32.cos(around)
+    let st = std.f32.sin(around)
+    let cp = std.f32.cos(t)
+    let sp = std.f32.sin(t)
+    let reach = 1.0 + TUBE * cp
+    let normal = v(cp * ct, cp * st, sp)
+    let along = v(0.0 - TUBE * sp * ct - reach * st, 0.0 - TUBE * sp * st + reach * ct, TUBE * cp).unit()
+    let wide = normal.cross(along)
+    v(reach * ct, reach * st, TUBE * sp).add(wide.mul(across)).add(normal.mul(lift - 1.1 * across * across)).mul(FIT)
+}
+
+priv fn grid(mut m: bloodshot.Mesh3D, base: u64, rows: u64, cols: u64, outward: bool) {
+    let row = cols + 1
+    for i in 0..rows {
+        for j in 0..cols {
+            let a = base + i * row + j
+            let b = a + row
+            if outward { m.triangle(a, b, a + 1); m.triangle(a + 1, b, b + 1) }
+            else { m.triangle(a, a + 1, b); m.triangle(a + 1, b + 1, b) }
+        }
+    }
+}
+
+// ---- the winding --------------------------------------------------------
+
+/// The winding at one moment: 0 is a network between apps, 1 is the ring.
+@derive(Copy)
+priv struct Moment { priv now: f32 }
+
+/// Ribbons wind one after the other, not all at once.
+priv fn Moment.wound(m: Moment, ribbon: u64) -> f32 { from_to(m.now, 4.0 + 0.16 * ribbon.to_f32(), 7.4 + 0.16 * ribbon.to_f32()) }
+/// How far the enamel has run along its ribbon.
+priv fn Moment.poured(m: Moment, ribbon: u64) -> f32 { from_to(m.now, 6.2 + 0.16 * ribbon.to_f32(), 9.0 + 0.16 * ribbon.to_f32()) }
+
+/// Where an app stands, in the network.
+priv fn app_height(app: u64) -> f32 { 0.34 * std.f32.sin(TAU * 2.0 * (app % RIBBONS).to_f32() / RIBBONS.to_f32()) }
+
+/// Distance from the axis, angle around it, and height.
+@derive(Copy)
+priv struct Polar { priv reach: f32, priv angle: f32, priv up: f32 }
+priv fn Polar.point(p: Polar) -> bloodshot.V3 { v(p.reach * std.f32.cos(p.angle), p.reach * std.f32.sin(p.angle), p.up) }
+
+/// On the straight wire from an app to its next (`hop` 1) or next but one (`hop` 2) neighbor.
+priv fn on_wire(app: u64, hop: u64, s: f32) -> Polar {
+    let gap = TAU * hop.to_f32() / RIBBONS.to_f32()
+    let x = CIRCLE * mix(1.0, std.f32.cos(gap), s)
+    let y = CIRCLE * s * std.f32.sin(gap)
+    let sag = 0.10 * std.f32.sin(0.5 * TAU * s) * (if hop == 1 { 1.0 } else { -1.0 })
+    Polar {
+        reach: std.f32.sqrt(x * x + y * y)
+        angle: TAU * app.to_f32() / RIBBONS.to_f32() + std.f32.atan2(y, x)
+        up: mix(app_height(app), app_height(app + hop), s) + sag
+    }
+}
+
+/// The same point of the strand once it is an edge of the ribbon.
+priv fn on_edge(ribbon: u64, across: f32, t: f32) -> Polar {
+    let p = on_ribbon(ribbon, t, across, 0.0)
+    let expected = TAU * ribbon.to_f32() / RIBBONS.to_f32() + t
+    let c = std.f32.cos(expected)
+    let s = std.f32.sin(expected)
+    // The small angle by which the edge leads or trails the middle of the ribbon.
+    let lead = std.f32.atan2(p.y * c - p.x * s, p.x * c + p.y * s)
+    Polar { reach: std.f32.sqrt(p.x * p.x + p.y * p.y), angle: expected + lead, up: p.z }
+}
+
+/// A strand on its way from wire to edge. It turns around the axis as it winds.
+priv fn strand(m: Moment, ribbon: u64, side: u64, t: f32) -> Polar {
+    let w = m.wound(ribbon)
+    let wire = on_wire(ribbon, side + 1, t / TAU)
+    let edge = on_edge(ribbon, if side == 0 { 0.0 - HALF_WIDTH } else { HALF_WIDTH }, t)
+    Polar { reach: mix(wire.reach, edge.reach, w), angle: mix(wire.angle, edge.angle, w), up: mix(wire.up, edge.up, w) }
+}
+
+/// Vertices worked out once per frame, row by row.
+priv struct Shape { priv vertices: Vec<bloodshot.PatchVertex> }
+impl bloodshot.PatchSource for Shape {
+    fn sample_vertex(source: Shape, index: u64, t_ns: u64) -> bloodshot.PatchVertex { source.vertices[index] }
+}
+
+priv fn strands(m: Moment) -> Shape {
+    let out: Vec<bloodshot.PatchVertex> = Vec.with_capacity(2 * RIBBONS * (ROWS + 1) * (SIDES + 1))
+    let eps: f32 = 0.01
+    for r in 0..RIBBONS {
+        let w = m.wound(r)
+        for side in 0..2u64 {
+            for i in 0..=ROWS {
+                let t = TAU * i.to_f32() / ROWS.to_f32()
+                let here = strand(m, r, side, t)
+                let middle = here.point()
+                let along = strand(m, r, side, t + eps).point().sub(strand(m, r, side, t - eps).point()).unit()
+                // A direction off the strand: up for a wire, off the face for an edge.
+                let off = mix(TAU * 0.25, t, w)
+                let guide = v(std.f32.cos(off) * std.f32.cos(here.angle), std.f32.cos(off) * std.f32.sin(here.angle), std.f32.sin(off))
+                let wide = guide.cross(along).unit()
+                let high = along.cross(wide)
+                for j in 0..=SIDES {
+                    let turn = TAU * j.to_f32() / SIDES.to_f32()
+                    let normal = wide.mul(std.f32.cos(turn)).add(high.mul(std.f32.sin(turn)))
+                    out.push(bloodshot.PatchVertex { point: middle.add(normal.mul(EDGE)), normal })
+                }
+            }
+        }
+    }
+    Shape { vertices: move out }
+}
+
+/// A point of the enamel: stretched between the two strands, and curved like the ribbon once they are home.
+priv fn on_band(m: Moment, ribbon: u64, t: f32, across: f32, lift: f32) -> bloodshot.V3 {
+    let w = m.wound(ribbon)
+    let share = 0.5 + 0.5 * across / HALF_WIDTH
+    let left = strand(m, ribbon, 0, t).point()
+    let right = strand(m, ribbon, 1, t).point()
+    let flat = left.add(right.sub(left).mul(share))
+    let low = on_ribbon(ribbon, t, 0.0 - HALF_WIDTH, 0.0)
+    let bulge = on_ribbon(ribbon, t, across, lift).sub(low.add(on_ribbon(ribbon, t, HALF_WIDTH, 0.0).sub(low).mul(share)))
+    flat.add(bulge.mul(w))
+}
+
+priv fn enamels(m: Moment) -> Shape {
+    let out: Vec<bloodshot.PatchVertex> = Vec.with_capacity(2 * RIBBONS * (ROWS + 1) * (ACROSS + 1))
+    let eps: f32 = 0.004
+    // The enamel runs ahead in the middle: a round tongue this long.
+    let tongue: f32 = 0.5
+    for r in 0..RIBBONS {
+        let front = m.poured(r) * (TAU + tongue)
+        for side in 0..2u64 {
+            let lift: f32 = if side == 0 { 0.007 } else { -0.007 }
+            for i in 0..=ROWS {
+                let t = std.f32.min(front, TAU) * i.to_f32() / ROWS.to_f32()
+                let late = ui.clamp01((t - (front - tongue)) / tongue)
+                let half = HALF_WIDTH * std.f32.sqrt(std.f32.max(1.0 - late * late, 0.0001))
+                for j in 0..=ACROSS {
+                    let a = half * (2.0 * j.to_f32() / ACROSS.to_f32() - 1.0)
+                    let du = on_band(m, r, t + eps, a, lift).sub(on_band(m, r, t - eps, a, lift))
+                    let da = on_band(m, r, t, a + eps, lift).sub(on_band(m, r, t, a - eps, lift))
+                    let normal = du.cross(da).unit()
+                    out.push(bloodshot.PatchVertex { point: on_band(m, r, t, a, lift), normal: if side == 0 { normal } else { normal.mul(-1.0) } })
+                }
+            }
+        }
+    }
+    Shape { vertices: move out }
+}
+
+/// The first pose, and which points form triangles: that part never changes.
+priv fn rest(shape: Shape, pieces: u64, cols: u64, two_faced: bool) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for p in shape.vertices { m.vertex(p.point, p.normal, 0.0, 0.0) }
+    for i in 0..pieces { grid(mut m, i * (ROWS + 1) * (cols + 1), ROWS, cols, !two_faced || i % 2 == 0) }
+    m
+}
+
+// ---- materials ----------------------------------------------------------
+
+priv fn enamel() -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: v(0.010, 0.040, 0.165), roughness: 0.57, clearcoat: 0.25, coat_roughness: 0.37 }
+}
+priv fn metal(bright: f32) -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: v(0.78, 0.346, 0.124).mul(bright), metallic: 1.0, roughness: 0.34 }
+}
+priv fn backdrop() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let n = v(0.0, 0.0, 1.0)
+    m.vertex(v(-16.0, -9.0, -3.2), n, 0.0, 0.0)
+    m.vertex(v(16.0, -9.0, -3.2), n, 1.0, 0.0)
+    m.vertex(v(16.0, 9.0, -3.2), n, 1.0, 1.0)
+    m.vertex(v(-16.0, 9.0, -3.2), n, 0.0, 1.0)
+    m.triangle(0, 1, 2)
+    m.triangle(0, 2, 3)
+    m
+}
+
+// ---- the film -----------------------------------------------------------
+
+@derive(Copy)
+pub struct Winding {
+    priv wall: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+    priv ball: bloodshot.MeshId
+    priv wires: bloodshot.DynamicMesh3D
+    priv bands: bloodshot.DynamicMesh3D
+}
+
+/// Seen from the side as a network, upright as a ring. At the end it breathes.
+priv fn pose(now: f32) -> bloodshot.Transform3D {
+    let upright = from_to(now, 3.6, 8.6)
+    let breath = from_to(now, 9.6, 11.6)
+    let lean = mix(56.0, 0.0, upright) - EARTH_TILT * 0.5 * breath
+    let turn = mix(now * 0.16, 0.9 + (now - 6.0) * 0.18, upright)
+    bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), 0.0 - lean * TAU / 360.0)
+        .compose(bloodshot.transform_axis_angle(v(0.0, 0.0, 1.0), turn))
+}
+
+priv fn light(r: Winding, now: f32, mut stage: bloodshot.Stage) {
+    let z = 9.0 - 0.9 * from_to(now, 0.0, 4.0) * (1.0 - from_to(now, 4.0, 8.0))
+    let cam = bloodshot.Camera3D.photograph(v(0.0, 0.0, z), v(0.0, 0.0, z - 1.0), z, 0.24, 0.686, 64.0)
+    // Up out of the dark, and down again at the very end.
+    let lit = from_to(now, 0.0, 0.5) * (1.0 - from_to(now, LENGTH_S - 0.1, LENGTH_S + 0.8))
+    stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
+        spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32
+        environment: v(0.010, 0.016, 0.034), exposure: 0.02 + 1.18 * lit
+    })
+    stage.scene3d.instance(r.wall, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: v(0.005, 0.013, 0.038), roughness: 0.9 })
+    let up = v(0.0, 1.0, 0.0)
+    let middle = v(0.0, 0.0, 0.0)
+    stage.scene3d.area_light(r.card, v(-3.6, 3.9, 4.6), middle, up, 2.6, 2.6, v(230.0, 186.0, 136.0))
+    stage.scene3d.area_light(r.card, v(4.6, 1.2, 2.2), middle, up, 0.8, 4.2, v(92.0, 112.0, 150.0))
+    stage.scene3d.area_light(r.card, v(0.6, -4.6, 2.4), middle, up, 3.6, 0.7, v(96.0, 62.0, 38.0))
+    stage.scene3d.area_light(r.card, v(1.8, 2.6, 9.6), middle, up, 5.0, 4.0, v(170.0, 170.0, 187.0))
+    stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+        log_contrast: 1.05, bloom_threshold: 1.3, bloom_intensity: 0.06, bloom_radius_px: 16.0, vignette: 0.22
+    })
+}
+
+/// Messages on the wires, one per strand, each at its own pace.
+priv fn messages(r: Winding, m: Moment, at: bloodshot.Transform3D, mut stage: bloodshot.Stage) {
+    for i in 0..2 * RIBBONS {
+        let ribbon = i / 2
+        let start = 0.4 + 0.37 * ((i * 5) % 14).to_f32()
+        let trip = (m.now - start) / 1.5
+        if trip <= 0.0 || trip >= 1.0 { continue }
+        let size = 0.052 * ease(trip * 6.0) * ease((1.0 - trip) * 6.0)
+        if size < 0.002 { continue }
+        let p = strand(m, ribbon, i % 2, TAU * ease(trip)).point()
+        stage.scene3d.instance(r.ball, at.compose(bloodshot.Transform3D.at(p)).compose(bloodshot.Transform3D {}.scaled(size, size, size)), metal(0.9))
+    }
+}
+
+impl bloodshot.Painter for Winding {
+    fn draw(r: Winding, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        let now = bloodshot.secs(sample.t_ns)
+        let m = Moment { now }
+        view.stack("winding", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _view =>
+            light(r, now, mut stage)
+            let at = pose(now)
+            stage.scene3d.dynamic_instance(r.wires, strands(m), sample.t_ns, at, metal(0.5))
+            if m.poured(0) > 0.001 { stage.scene3d.dynamic_instance(r.bands, enamels(m), sample.t_ns, at, enamel()) }
+            for app in 0..RIBBONS {
+                // A plain ball for now. It keeps its volume: what leaves it is on the ribbon.
+                let left = 1.0 - m.poured(app)
+                if left < 0.0001 { continue }
+                let size = 0.17 * std.f32.pow(left, 0.3333)
+                let p = strand(m, app, 0, 0.0).point().add(strand(m, app, 1, 0.0).point()).mul(0.5)
+                stage.scene3d.instance(r.ball, at.compose(bloodshot.Transform3D.at(p)).compose(bloodshot.Transform3D {}.scaled(size, size, size)), enamel())
+            }
+            messages(r, m, at, mut stage)
+        }
+    }
+}
+
+priv fn build_scene() -> bloodshot.Scene<Winding> fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let wall = g.add(backdrop())
+    let card = g.add(bloodshot.Mesh3D.panel())
+    let ball = g.add(bloodshot.Mesh3D.sphere(1.0, 5))
+    let done = Moment { now: LENGTH_S }
+    let wires = g.add_dynamic_mesh(rest(strands(done), 2 * RIBBONS, SIDES, false), false)?
+    let bands = g.add_dynamic_mesh(rest(enamels(done), 2 * RIBBONS, ACROSS, true), false)?
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Winding")
+    let length = bloodshot.ms((LENGTH_S * 1000.0).to_u64())
+    seq.seek(length)
+    bloodshot.Scene<Winding> {
+        title: "QCIC winding", duration_ns: length, tl: seq.compile_timeline()?, geometry: move g
+        spec: bloodshot.CanvasSpec { trace_detail: 2u32, ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Winding { wall, card, ball, wires, bands }
+        auto_glide: true, audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try {
+            params.apply_cli_overrides()?
+            let .Some(opts) = params.finish()? else { return 0u8 }
+            bloodshot.run_scene_cli(build_scene()?, opts)
+        } catch {
+            e => { std.sys.Stdio.eprintln("QCIC winding: ${e.detail}"); 1u8 }
+        }
+    }
+}

@@ -1,0 +1,499 @@
+/// QCIC, the journey: from a single W to a single rust sphere.
+/// Every word on screen comes from qcic_journey.md, read when the film starts.
+/// Text sits in stage points (960 x 540); the 3D world is 3.15 units tall, so 1 unit is 171.4 points.
+/// Built scene by scene. So far: the opening.
+namespace bloodshot.qcic_journey
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv const TAU: f32 = 6.2831853
+priv const LENGTH_S: f32 = 20.0
+/// Stage points in one unit of the 3D world, on the plane of the text.
+priv const UNIT: f32 = 171.42857
+priv const EDGE: f32 = 0.02
+
+priv const ROMAN: u8 = 16u8
+priv const ITALIC: u8 = 17u8
+priv const CAPTION: u8 = 18u8
+priv const WHITE: ui.Color = ui.Color.srgb(236u8, 240u8, 248u8, 1.0)
+priv const MIST: ui.Color = ui.Color.srgb(160u8, 174u8, 204u8, 1.0)
+
+// ---- time ---------------------------------------------------------------
+
+priv fn ease(x: f32) -> f32 { let c = ui.clamp01(x); c * c * c * (c * (c * 6.0 - 15.0) + 10.0) }
+/// 0 before `a`, 1 after `b`, smooth between.
+priv fn from_to(t: f32, a: f32, b: f32) -> f32 { ease((t - a) / (b - a)) }
+/// Shown from `a`..`b` until `c`..`d`.
+priv fn during(t: f32, a: f32, b: f32, c: f32, d: f32) -> f32 { from_to(t, a, b) * (1.0 - from_to(t, c, d)) }
+priv fn mix(a: f32, b: f32, x: f32) -> f32 { a + (b - a) * x }
+priv fn fract(x: f32) -> f32 { x - std.f32.floor(x) }
+priv fn chance(i: u64, salt: u64) -> f32 { fract(std.f32.sin((i * 7 + salt * 131 + 1).to_f32() * 12.9898) * 43758.547) }
+
+// ---- letters ------------------------------------------------------------
+
+priv fn grid(mut m: bloodshot.Mesh3D, base: u64, rows: u64, cols: u64, outward: bool) {
+    let row = cols + 1
+    for i in 0..rows {
+        for j in 0..cols {
+            let a = base + i * row + j
+            let b = a + row
+            if outward { m.triangle(a, b, a + 1); m.triangle(a + 1, b, b + 1) }
+            else { m.triangle(a, a + 1, b); m.triangle(a + 1, b + 1, b) }
+        }
+    }
+}
+
+/// Outlines from EB Garamond, 100 units to the em.
+priv const LETTER_Q: str = "M74.4 24.8Q67.2 24.8 62.2 22.8Q57.1 20.7 52.3 17.3Q48.4 14.5 44.9 12Q41.4 9.4 36.5 5.4Q33 2.5 30.1 1.3Q27.1 0 25-1Q20.9-2.9 17.2-5.6Q13.5-8.3 10.7-12Q7.8-15.7 6.2-20.6Q4.5-25.4 4.5-31.5Q4.5-38.3 6.7-44.6Q8.9-50.8 13.2-55.7Q17.5-60.6 23.9-63.5Q30.3-66.4 38.6-66.4Q45.2-66.4 51.2-64Q57.2-61.7 61.8-57.4Q66.4-53 69.1-47Q71.8-40.9 71.8-33.5Q71.8-25.9 69-19Q66.3-12.1 60.9-7Q55.5-1.9 47.5 0.2Q46.7 0.4 46.7 0.9Q46.7 1.4 47.1 1.8Q50 4.9 53.1 7.6Q56.1 10.2 59.8 12.9Q64.8 16.5 69.2 17.9Q73.5 19.2 79.3 19.2Q81.1 19.2 82.7 19Q84.2 18.8 84.9 18.5Q85.4 18.3 85.9 18.2Q86.4 18.1 86.8 18.1Q87.9 18.1 87.9 18.9Q87.9 19.8 87.6 20.3Q87.2 20.8 86.1 21.5Q83.3 23.2 80.3 24Q77.2 24.8 74.4 24.8ZM39.2-2.6Q50.7-2.6 56.5-9.7Q62.2-16.8 62.2-28.6Q62.2-35.5 60.6-41.6Q59-47.7 55.9-52.4Q52.7-57 48-59.6Q43.3-62.2 37-62.2Q25.7-62.2 19.9-55.2Q14.1-48.2 14.1-36.5Q14.1-29.5 15.7-23.4Q17.2-17.3 20.4-12.6Q23.5-7.9 28.2-5.2Q32.9-2.6 39.2-2.6Z"
+priv const LETTER_C: str = "M40.7 1.5Q33.7 1.5 27.2-0.9Q20.7-3.3 15.6-7.7Q10.5-12.2 7.6-18.4Q4.6-24.7 4.6-32.3Q4.6-39.6 7.7-45.8Q10.8-52 16.2-56.6Q21.6-61.2 28.6-63.7Q35.5-66.3 43.2-66.3Q47.1-66.3 49.8-66Q52.5-65.7 55.1-65.2Q57.6-64.6 61-63.7Q62.5-63.3 63.2-62.5Q63.8-61.7 63.9-60.3Q64.1-58 64.4-55.4Q64.7-52.7 64.8-48.8Q64.9-48.1 64.2-47.7Q63.4-47.2 62.6-47.4Q61.7-47.6 61.4-48.7Q60.4-52.5 59.1-55.2Q57.8-58 55.2-59.8Q52.7-61.5 49.2-62.4Q45.6-63.2 41.5-63.2Q35.7-63.2 30.8-60.9Q25.8-58.5 22.3-54.5Q18.7-50.4 16.7-45.3Q14.7-40.2 14.7-34.7Q14.7-28.6 16.7-22.7Q18.6-16.8 22.3-12.1Q25.9-7.3 31-4.5Q36-1.6 42.2-1.6Q49.4-1.6 54.1-4.9Q58.8-8.2 62.1-14.1Q62.8-15.4 64.2-15.4Q65.5-15.4 65.5-13.8Q65.5-13 65.1-11.2Q64.7-9.5 64-7.6Q63.4-5.6 62.8-4.1Q62.1-2.7 61.7-2.3Q61.2-1.9 59.6-1.4Q55.9 0.1 50.8 0.8Q45.6 1.5 40.7 1.5Z"
+priv const LETTER_I: str = "M4.8 0.5Q3.5 0.5 2.7 0.3Q1.9 0 1.9-0.6Q1.9-1.8 5.2-2.4Q9-3.1 11-4.7Q13-6.3 13-9.8L13-55Q13-58.5 11.6-60Q10.1-61.5 6.3-62.2Q3-62.8 3-64.2Q3-64.8 3.8-65Q4.6-65.3 5.9-65.3Q8.6-65.3 10.4-65.2Q12.1-65.1 13.7-65Q15.3-65 17.6-65Q19.8-65 21.2-65Q22.6-65.1 24.2-65.2Q25.8-65.3 28.5-65.3Q29.8-65.3 30.6-65Q31.4-64.8 31.4-64.2Q31.4-63.5 30.6-63Q29.8-62.5 28.1-62.2Q24.4-61.5 22.7-60Q21-58.5 21-55L21-9.8Q21-6.3 23.1-4.7Q25.2-3.1 28.9-2.4Q30.6-2.1 31.4-1.7Q32.2-1.3 32.2-0.6Q32.2 0 31.4 0.3Q30.6 0.5 29.3 0.5Q26.6 0.5 24.9 0.4Q23.1 0.2 21.5 0.1Q19.9 0 17.6 0Q15.1 0 13.3 0.1Q11.4 0.2 9.5 0.4Q7.5 0.5 4.8 0.5Z"
+priv const LETTER_W: str = "M33.5 1.6Q33.3 1.6 32.9 0.7Q32.5-0.2 32.1-1.2L10.5-55.4Q9.3-58 7.6-59.7Q5.9-61.3 3.3-62Q1.7-62.5 0.9-63Q0-63.5 0-64.2Q0-64.8 0.8-65Q1.6-65.3 2.9-65.3Q5.2-65.3 7.3-65.2Q9.3-65 11.8-65Q14.6-65 17.1-65.1Q19.6-65.2 21.1-65.2Q22.4-65.2 23.2-65Q24-64.7 24-64.1Q24-63.4 23.2-63Q22.4-62.6 20.7-62.1Q19.5-61.8 19.1-60.9Q18.7-59.9 18.7-58.8Q18.7-57.2 19.1-55.9Q19.5-54.5 19.5-54.5Q21.8-48.7 23.7-43.9Q25.6-39.1 27.5-34.6Q29.3-30.2 31.4-25.6Q33.4-20.9 35.9-15.2Q36.4-14.1 36.8-14.2Q37.1-14.3 37.4-15.1L45.2-34.4Q45.5-35.2 45.7-35.7Q45.8-36.3 45.8-36.7Q45.8-37.3 45.6-38Q45.4-38.6 45-39.6L39.3-53.8Q38-57 35.2-59.2Q32.4-61.3 29.8-62Q28.2-62.5 27.4-63Q26.5-63.5 26.5-64.2Q26.5-64.8 27.3-65Q28.1-65.3 29.4-65.3Q31-65.3 32.5-65.2Q33.9-65.1 35.5-65Q37-65 38.8-65Q41.1-65 43.1-65.1Q45-65.2 46.5-65.2Q47.8-65.2 48.6-65Q49.4-64.7 49.4-64.1Q49.4-63.3 48.4-62.8Q47.4-62.3 46.4-61.7Q45.3-61.1 45.3-59.9Q45.3-59.7 45.4-59.5Q45.4-59.3 45.5-59.1Q45.7-58.7 46.3-57.2Q46.8-55.6 47.6-53.7Q48.3-51.8 49-50.2Q49.7-48.5 50-47.8Q50.5-46.6 50.9-46.6Q51.2-46.5 51.8-47.8Q52.6-49.6 53.5-51.9Q54.3-54.2 55-56.2Q55.6-58.3 55.8-59.1Q55.9-59.4 55.9-59.8Q55.9-61 55-61.6Q54.1-62.2 53.2-62.7Q52.2-63.3 52.2-64.1Q52.2-64.7 53-65Q53.8-65.2 55.1-65.2Q57.3-65.2 58.1-65.1Q58.9-65 60.3-65Q62-65 63.2-65.2Q64.4-65.3 66.2-65.3Q67.5-65.3 68.3-65Q69.1-64.8 69.1-64.2Q69.1-63.5 68.3-63.1Q67.5-62.6 65.8-62.2Q62.6-61.5 61.5-60.5Q60.3-59.5 59-57.4Q58.5-56.5 57.6-54.4Q56.6-52.3 55.6-49.8Q54.5-47.3 53.7-45.1Q53.4-44.4 53.2-43.1Q52.9-41.8 53.1-41.3L63.4-14.8Q63.6-14.3 63.9-14.5Q64.2-14.7 64.5-15.4Q67-22 70.2-32.3Q73.3-42.6 76.7-54.1Q77-55 77.2-56Q77.3-56.9 77.3-57.7Q77.3-59.2 76.7-60.4Q76-61.6 74.3-62Q73.3-62.3 72.2-62.8Q71-63.3 71-64Q71-64.6 71.8-64.9Q72.6-65.1 73.9-65.1Q75.9-65.1 77.6-65Q79.2-65 81.1-65Q83.6-65 85.9-65.2Q88.2-65.3 90.1-65.3Q91.4-65.3 92.2-65Q93-64.8 93-64.2Q93-63.5 92.2-63.1Q91.4-62.6 89.7-62.2Q87.3-61.7 85.7-60.2Q84-58.6 83.1-56.7Q82.1-54.9 81.5-53.4L63.8-1.1Q63.7-0.7 63.2 0.3Q62.7 1.2 62.2 1.2Q61.8 1.2 61.3 0.6Q60.8 0 60.5-0.7Q57.9-6.7 56-11.5Q54.1-16.2 52.4-21Q50.6-25.8 48.2-31.6Q47.9-32.3 47.7-32.1Q47.5-32 47.1-31Q44.7-25.3 43-20.9Q41.2-16.5 39.5-12Q37.8-7.4 35.7-1.5Q35.3-0.5 34.7 0.6Q34.1 1.6 33.5 1.6"
+
+priv fn solid(svg: str, tall: f32, units: f32, depth: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    let doc = bloodshot.parse_svg(svg)?
+    doc.to_mesh(bloodshot.SvgMeshOptions {
+        scale: tall / units, tolerance: 0.05
+        extrude: .Some(bloodshot.ExtrudeOptions { depth, bevel: 0.012, bevel_segments: 3u32 })
+    })?
+}
+priv const CAPITAL: f32 = 1.36
+priv const LETTER_DEPTH: f32 = 0.10
+
+priv fn letter_svg(path: str, wide: f32) -> str { "<svg viewBox=\"0 -66 $wide 66\"><path fill=\"#fff\" d=\"$path\"/></svg>" }
+
+/// A capital 1.36 units tall, centered on its own middle.
+priv fn letter(path: str, wide: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    solid(letter_svg(path, wide), CAPITAL, 66.0, LETTER_DEPTH)?
+}
+
+/// The letter's rounded rim: a round wire along its outline.
+priv fn letter_edge(path: str, wide: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    let doc = bloodshot.parse_svg(letter_svg(path, wide))?
+    let m = bloodshot.Mesh3D {}
+    let u = CAPITAL / 66.0
+    let outlines = doc.paths[0].flatten(0.05)?
+    for o in 0..outlines.len() {
+        let points: Vec<bloodshot.V3> = []
+        for p in outlines[o].points {
+            let at = v((p.x - wide * 0.5) * u, (-33.0 - p.y) * u, LETTER_DEPTH * 0.5)
+            // A repeated point has no direction, so drop it.
+            if points.len() > 0 && points[points.len() - 1].distance(at) < 0.0005 { continue }
+            points.push(at)
+        }
+        if points.len() > 1 && points[0].distance(points[points.len() - 1]) < 0.0005 { points.truncate(points.len() - 1) }
+        let n = points.len()
+        if n < 3 { continue }
+        let base = m.positions.len()
+        for i in 0..=n {
+            let here = points[i % n]
+            let along = points[(i + 1) % n].sub(here).unit().add(here.sub(points[(i + n - 1) % n]).unit()).unit()
+            let side = along.cross(v(0.0, 0.0, 1.0)).unit()
+            for j in 0..=12u64 {
+                let turn = TAU * j.to_f32() / 12.0
+                let out = side.mul(std.f32.cos(turn)).add(v(0.0, 0.0, std.f32.sin(turn)))
+                m.vertex(here.add(out.mul(EDGE * 1.1)), out, here.x, here.y)
+            }
+        }
+        grid(mut m, base, n, 12, false)
+    }
+    m
+}
+
+priv const DUST: u32 = 256u32
+
+/// Random blotches with fine grain on top. Surfaces crumble where it is darkest first.
+priv fn dust_pixels() -> Vec<u8> {
+    let n = DUST.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(n * n * 4)
+    for y in 0..n {
+        for x in 0..n {
+            let level = 0.55 * patch(x, y, 32) + 0.25 * patch(x, y, 8) + 0.20 * chance(y * n + x, 9)
+            // Spread the middle out, so the crumbling keeps an even pace.
+            let value = (ui.clamp01((level - 0.18) / 0.64) * 255.0).to_u8()
+            for _ in 0..3u64 { out.push(value) }
+            out.push(255u8)
+        }
+    }
+    out
+}
+
+/// Smooth random values, one per `cell` pixels, that repeat every DUST pixels.
+priv fn patch(x: u64, y: u64, cell: u64) -> f32 {
+    let across = DUST.to_u64() / cell
+    let corner = [
+        chance((y / cell) * across + x / cell, cell)
+        chance((y / cell) * across + (x / cell + 1) % across, cell)
+        chance(((y / cell + 1) % across) * across + x / cell, cell)
+        chance(((y / cell + 1) % across) * across + (x / cell + 1) % across, cell)
+    ]
+    let fx = ease((x % cell).to_f32() / cell.to_f32())
+    let fy = ease((y % cell).to_f32() / cell.to_f32())
+    mix(mix(corner[0], corner[1], fx), mix(corner[2], corner[3], fx), fy)
+}
+
+/// A flat square of background, one unit from the middle to each side.
+priv fn plate() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let n = v(0.0, 0.0, 1.0)
+    for (x, y) in [(-1.0f32, -1.0f32), (1.0f32, -1.0f32), (1.0f32, 1.0f32), (-1.0f32, 1.0f32)] { m.vertex(v(x, y, 0.0), n, x, y) }
+    m.triangle(0, 1, 2)
+    m.triangle(0, 2, 3)
+    m
+}
+
+// ---- materials ----------------------------------------------------------
+
+priv fn metal(bright: f32) -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: v(0.78, 0.346, 0.124).mul(bright), metallic: 1.0, roughness: 0.34 }
+}
+/// The background, when it is a surface that can be struck: dull when flat, a little
+/// polished where it is raised.
+priv fn midnight(raised: bool) -> bloodshot.Material3D {
+    if raised { bloodshot.Material3D { albedo: v(0.0055, 0.0150, 0.0500), roughness: 0.36, clearcoat: 0.5, coat_roughness: 0.22 } }
+    else { bloodshot.Material3D { albedo: v(0.0040, 0.0100, 0.0300), roughness: 1.0 } }
+}
+
+// ---- the film -----------------------------------------------------------
+
+/// Where a word sits: its left edge, its width, and the width of its first letter, in stage points.
+@derive(Copy)
+priv struct Place { priv x: f32, priv wide: f32, priv initial: f32 }
+
+pub struct Journey {
+    priv script: Map<str, str>
+    priv english: Vec<Place>
+    priv latin: Vec<Place>
+    /// Baseline of a line of text, below the top of its box.
+    priv base: f32
+    priv source: f32
+    priv captions: Vec<Place>
+    priv plate: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+    priv w: bloodshot.MeshId
+    /// Q, C, I, then their rims.
+    priv letters: bloodshot.MeshId
+    priv dust: bloodshot.Map3D
+}
+
+priv fn nth(id: bloodshot.MeshId, i: u64) -> bloodshot.MeshId { bloodshot.MeshId { index: id.index + i.to_u32() } }
+
+impl bloodshot.Painter for Journey {
+    fn draw(r: Journey, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        let now = bloodshot.secs(sample.t_ns)
+        view.stack("journey", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
+            light(r, now, mut stage)
+            initials(r, now, mut stage)
+            emboss(r, now, mut stage)
+            motto(r, now, mut view, mut stage)
+            caption(r, now, mut view, mut stage)
+        }
+    }
+}
+
+priv fn light(r: Journey, now: f32, mut stage: bloodshot.Stage) {
+    let cam = bloodshot.Camera3D.photograph(v(0.0, 0.0, 9.0), v(0.0, 0.0, 8.0), 9.0, 0.24, 0.686, 64.0)
+    // Up out of the dark, and down again at the very end.
+    let lit = from_to(now, 0.0, 1.2)
+    stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
+        spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32
+        environment: v(0.010, 0.016, 0.034), exposure: 0.02 + 1.18 * lit
+    })
+    stage.scene3d.instance(r.plate, bloodshot.Transform3D.at(v(0.0, 0.0, PLATE)).compose(bloodshot.Transform3D {}.scaled(6.0, 4.0, 1.0)), midnight(false))
+    let up = v(0.0, 1.0, 0.0)
+    let middle = v(0.0, 0.0, 0.0)
+    stage.scene3d.area_light(r.card, v(-3.6, 3.9, 4.6), middle, up, 2.6, 2.6, v(230.0, 186.0, 136.0))
+    stage.scene3d.area_light(r.card, v(4.6, 1.2, 2.2), middle, up, 0.8, 4.2, v(92.0, 112.0, 150.0))
+    stage.scene3d.area_light(r.card, v(0.6, -4.6, 2.4), middle, up, 3.6, 0.7, v(96.0, 62.0, 38.0))
+    stage.scene3d.area_light(r.card, v(1.8, 2.6, 9.6), middle, up, 5.0, 4.0, v(170.0, 170.0, 187.0))
+    stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+        log_contrast: 1.05, bloom_threshold: 1.3, bloom_intensity: 0.06, bloom_radius_px: 16.0, vignette: 0.22
+    })
+}
+
+// ---- 1. who will watch the watchers -------------------------------------
+
+priv const PLATE: f32 = -0.12
+/// Size of the motto, and the top of its line before and after it makes room for the letters.
+priv const MOTTO: f32 = 56.0
+priv const MOTTO_Y: f32 = 224.0
+/// The Latin is a little larger, so that both lines are equally long.
+priv const LATIN: f32 = 62.0
+priv const LATIN_Y: f32 = 219.0
+/// Which English words start with a W, in order: Who, Will, Watch, Watchers.
+priv fn w_word(i: u64) -> u64 { if i == 3 { 4 } else { i } }
+/// When each Latin word takes over, and the English words it replaces.
+priv fn takeover(latin: u64) -> f32 { 8.4 + 0.85 * latin.to_f32() }
+priv fn latin_for(english: u64) -> u64 { if english <= 1 { english } else { english - 1 } }
+
+/// English words slide over to the middle of the Latin word that replaces them.
+/// Will and Watch share one Latin word, and move as a pair.
+priv fn drift(r: Journey, word: u64, now: f32) -> f32 {
+    let latin = latin_for(word)
+    let goal = r.latin[latin]
+    let first = r.english[if word == 2 { 1 } else { word }]
+    let last = r.english[if word == 1 { 2 } else { word }]
+    let t = takeover(latin)
+    (goal.x + goal.wide * 0.5 - (first.x + last.x + last.wide) * 0.5) * from_to(now, t - 0.9, t + 0.7)
+}
+
+/// The W's are metal: one, then four, then the first letters of four words.
+priv fn initials(r: Journey, now: f32, mut stage: bloodshot.Stage) {
+    for i in 0..4u64 {
+        let word = w_word(i)
+        let gone = ui.clamp01((now - takeover(latin_for(word))) / 0.9)
+        if gone >= 1.0 { continue }
+        if i > 0 && now < 2.1 { continue }
+        let born = from_to(now, 0.5, 1.5)
+        if born < 0.01 { continue }
+        let split = from_to(now, 2.1, 3.3)
+        let settle = from_to(now, 3.7 + 0.12 * i.to_f32(), 5.0 + 0.12 * i.to_f32())
+        // Height of a W, in points: large and alone, then four in a row, then text.
+        let full = MOTTO * 0.669
+        let tall = mix(mix(250.0, 120.0, split), full, settle)
+        let row = 480.0 + (i.to_f32() - 1.5) * 190.0 * split
+        let seat = r.english[word].x + r.english[word].initial * 0.5 + drift(r, word, now)
+        let x = mix(row, seat, settle)
+        let y = mix(262.0, MOTTO_Y + r.base - full * 0.476, settle)
+        let k = tall / UNIT / (CAPITAL * 66.9 / 66.0) * (0.86 + 0.14 * born)
+        let mat = metal(0.95 * born)
+        if gone > 0.0 { mat.alpha_map = r.dust; mat.alpha_cutoff = 0.02 + 0.98 * gone }
+        let at = v((x - 480.0) / UNIT, (270.0 - y) / UNIT, 0.06 - 0.01 * i.to_f32() * (1.0 - split))
+        stage.scene3d.instance(r.w, bloodshot.Transform3D.at(at).compose(bloodshot.Transform3D {}.scaled(k, k, mix(1.0, 0.5, settle))), mat)
+    }
+}
+
+priv fn say(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size: f32, face: u8, ink: ui.Color, shown: f32) {
+    if shown <= 0.004 { return }
+    bloodshot.draw_text(mut view, mut stage, key, text, bloodshot.TextSpec {
+        x, y, size_pt: size, face, ink: ui.Color { a: ink.a * shown, ..ink }
+    })
+}
+
+priv fn motto(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    // English: the rest of each word grows out of its W.
+    for i in 0..5u64 {
+        let word = line_of(r.script, "english.${i + 1}")
+        let start = 4.75 + 0.14 * i.to_f32()
+        let t = takeover(latin_for(i))
+        let shown = during(now, start, start + 0.9, t, t + 0.7)
+        let place = r.english[i]
+        let x = place.x + drift(r, i, now) - 14.0 * (1.0 - from_to(now, start, start + 1.1))
+        if i == 3 { say(mut view, mut stage, "en.$i", word, x, MOTTO_Y, MOTTO, ROMAN, WHITE, shown) }
+        else { say(mut view, mut stage, "en.$i", word[1..word.len()], x + place.initial, MOTTO_Y, MOTTO, ROMAN, WHITE, shown) }
+    }
+    // Latin: each word in the place of the English one. Then the line makes room for the letters.
+    let down = 156.0 * from_to(now, 13.2, 14.4)
+    let out = 1.0 - from_to(now, 17.2, 18.4)
+    for i in 0..4u64 {
+        let t = takeover(i)
+        say(mut view, mut stage, "la.$i", line_of(r.script, "latin.${i + 1}"), r.latin[i].x, LATIN_Y + down, LATIN, ITALIC, WHITE, from_to(now, t + 0.25, t + 1.05) * out)
+    }
+    say(mut view, mut stage, "by", line_of(r.script, "latin.source"), r.latin[3].x + r.latin[3].wide - r.source, MOTTO_Y + 78.0 + down, 24.0, ROMAN, MIST, from_to(now, 12.0, 12.8) * out)
+}
+
+/// How much stays blue, where the surface was stretched less: 0 is none of it, 1 is all of it.
+priv const RIM_WEAR: f32 = 0.16
+
+/// Que-chick, que-chick: two strikes for each pair of letters.
+priv fn strike(i: u64) -> f32 { 14.7 + 0.20 * (i % 2).to_f32() + 0.72 * (i / 2).to_f32() }
+
+/// Q, C, I, C, struck into the background from behind.
+priv fn emboss(r: Journey, now: f32, mut stage: bloodshot.Stage) {
+    let places = [(0u64, -1.66f32), (1u64, -0.20f32), (2u64, 0.83f32), (1u64, 1.86f32)]
+    for i in 0..4u64 {
+        let t = now - strike(i)
+        if t <= 0.0 { continue }
+        // Out in a twentieth of a second, a little too far, then home.
+        let hit = ui.clamp01(t / 0.05)
+        let out = hit * (1.0 + 0.55 * std.f32.exp(0.0 - t * 16.0))
+        let (shape, x) = places[i]
+        let size: f32 = 0.80
+        let at = bloodshot.Transform3D.at(v((x * 1.02 - 0.05) * size, 0.40, PLATE - 0.075 + 0.062 * out))
+            .compose(bloodshot.Transform3D {}.scaled(size, size, 1.0))
+        stage.scene3d.instance(nth(r.letters, shape), at, midnight(true))
+        stage.scene3d.instance(nth(r.letters, shape + 3), at, midnight(true))
+        // Like label tape that turns white where the punch stretches it, but in rust:
+        // at once, only along the rim, and brightest while it is fresh.
+        let fresh = std.f32.exp(0.0 - t * 3.0)
+        let above = bloodshot.Transform3D.at(v(0.0, 0.0, 0.003)).compose(at)
+        let rim = metal(0.50 + 0.50 * fresh)
+        rim.alpha_map = r.dust
+        rim.alpha_cutoff = mix(1.0, RIM_WEAR, hit)
+        stage.scene3d.instance(nth(r.letters, shape + 3), above, rim)
+    }
+}
+
+/// Closed captions for the strikes: how the name is said, one syllable for each letter struck.
+/// The box lies on the background, a little behind the text: this much larger looks the same.
+priv const FAR: f32 = 1.0133
+priv const CC: f32 = 22.0
+priv const CC_Y: f32 = 492.0
+priv fn caption(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let shown = 1.0 - from_to(now, 17.4, 17.7)
+    if now < strike(0) || shown < 0.01 { return }
+    let left = r.captions[0].x - 10.0
+    let heard = if now >= strike(3) { 3u64 } else if now >= strike(2) { 2u64 } else if now >= strike(1) { 1u64 } else { 0u64 }
+    let right = r.captions[heard].x + r.captions[heard].wide + 10.0
+    let middle = CC_Y + CC * 8.0 / 13.0
+    let at = bloodshot.Transform3D.at(v(((left + right) * 0.5 - 480.0) / UNIT, (270.0 - middle) / UNIT, 0.0).mul(FAR).add(v(0.0, 0.0, PLATE + 0.002)))
+        .compose(bloodshot.Transform3D {}.scaled((right - left) * 0.5 / UNIT * FAR, 17.0 / UNIT * FAR * shown, 1.0))
+    stage.scene3d.instance(r.plate, at, bloodshot.Material3D { albedo: v(0.0005, 0.0005, 0.0005), roughness: 1.0 })
+    for i in 0..=heard { say(mut view, mut stage, "cc.$i", line_of(r.script, "caption.${i + 1}"), r.captions[i].x, CC_Y, CC, CAPTION, WHITE, shown * from_to(now, strike(i), strike(i) + 0.14)) }
+}
+
+// ---- the words ----------------------------------------------------------
+
+/// The script's `- name: text` lines.
+priv fn read_script(path: str) -> Map<str, str> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { _e => fail bloodshot.err(.InvalidInput, "cannot read the script at $path") }
+    let out: Map<str, str> = Map.new()
+    for line in text.lines() {
+        if !line.starts_with("- ") || !line.contains(": ") { continue }
+        let parts = try { line[2..line.len()].split_once(": ")? } catch { _e => fail bloodshot.err(.InvalidInput, "cannot read the script line: $line") }
+        out.insert(parts.before.trim(), parts.after.trim())
+    }
+    out
+}
+
+/// A missing line shows its own name, so it is easy to find.
+priv fn line_of(script: Map<str, str>, name: str) -> str { script.get(name) ?? name }
+
+/// Lays words out on one centered line.
+priv fn line_up(script: Map<str, str>, name: str, count: u64, size: f32, face: u8, tight: bool = false) -> Vec<Place> needs { bloodshot.TextHost } {
+    let gap = bloodshot.exact_advance("n n", size, face) - 2.0 * bloodshot.exact_advance("n", size, face)
+    let places: Vec<Place> = []
+    let x: f32 = 0.0
+    for i in 0..count {
+        let word = line_of(script, "$name.${i + 1}")
+        let wide = bloodshot.exact_advance(word, size, face)
+        // Phonetic signs take several bytes, and captions need no first letter.
+        let rest = if tight { wide } else { bloodshot.exact_advance(word[1..word.len()].clone(), size, face) }
+        places.push(Place { x, wide, initial: wide - rest })
+        // Tight: words come in pairs, with no space inside a pair.
+        x += wide + (if tight && i % 2 == 0 { 0.0 } else { gap })
+    }
+    let left = 480.0 - (x - gap) * 0.5
+    let out: Vec<Place> = []
+    for p in places { out.push(Place { x: p.x + left, ..p }) }
+    out
+}
+
+// ---- sound --------------------------------------------------------------
+
+priv fn at(s: f32) -> u64 { bloodshot.ms((s * 1000.0).to_u64()) }
+
+/// One sound in a stroke: a ringing tone that dies away, or a burst of noise if `pitch` is 0.
+priv fn burst(mut track: audio.sfx.Track, start_s: f32, pitch: f32, die_ms: f32, pan: f32, gain: f32) {
+    let rate: f32 = 48000.0
+    let first = (start_s * rate).to_u64()
+    let count = (die_ms * 0.001 * 7.0 * rate).to_u64()
+    let before: f32 = 0.0
+    for n in 0..count {
+        let t = n.to_f32() / rate
+        let noise = track.white_noise().to_f32()
+        // Noise without its low end is a click; with it, a thud.
+        let wave = if pitch > 0.0 { std.f32.sin(TAU * pitch * t) } else { 0.6 * (noise - before) }
+        before = noise
+        let level = gain * wave * std.f32.exp(0.0 - t * 1000.0 / die_ms) * std.f32.min(1.0, n.to_f32() / 12.0)
+        let at = (first + n) * 2
+        if at + 1 >= track.samples.len() { return }
+        track.samples[at] += level * (0.5 - 0.5 * pan)
+        track.samples[at + 1] += level * (0.5 + 0.5 * pan)
+    }
+}
+
+/// A typewriter stroke: the key goes down, the type slams on the roller, the type bar drops
+/// back, and the carriage clicks on by one tooth. A solid office machine, not a portable.
+priv fn type_stroke(mut track: audio.sfx.Track, t: f32, pan: f32, force: f32, pitch: f32) {
+    burst(mut track, t - 0.034, 0.0, 1.6, pan, 0.22 * force)
+    burst(mut track, t - 0.034, 1250.0 * pitch, 5.0, pan, 0.10 * force)
+    burst(mut track, t, 0.0, 4.9, pan, 1.10 * force)
+    burst(mut track, t, 165.0 * pitch, 26.0, pan, 0.77 * force)
+    burst(mut track, t, 430.0 * pitch, 17.0, pan, 0.49 * force)
+    burst(mut track, t, 1130.0 * pitch, 13.0, pan, 0.42 * force)
+    burst(mut track, t, 2670.0 * pitch, 10.0, pan, 0.27 * force)
+    burst(mut track, t, 4310.0 * pitch, 6.0, pan, 0.15 * force)
+    burst(mut track, t + 0.041, 290.0 * pitch, 12.0, pan, 0.18 * force)
+    for tooth in 0..2u64 {
+        let later = t + 0.058 + 0.013 * tooth.to_f32()
+        burst(mut track, later, 0.0, 1.2, pan, 0.26 * force)
+        burst(mut track, later, 3400.0, 4.0, pan, 0.12 * force)
+    }
+}
+
+priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails { bloodshot.Error } {
+    let track = audio.sfx.Track.new(at(LENGTH_S), 48000u32)
+    // D, F, A, D: one note for each Latin word.
+    let notes = [146.83f64, 174.61, 220.0, 293.66]
+    track.chime(at(0.6), 73.42, 2600.0, 0.3, 0.0, 0.34)
+    for i in 0..4u64 { track.chime(at(takeover(i) + 0.3), notes[i], 1600.0, 0.3, 0.0, 0.24) }
+    for i in 0..4u64 {
+        // "Que" is the lighter stroke, "chick" the one that hits home.
+        let pan = (i.to_f32() - 1.5) * 0.3
+        if i % 2 == 0 { type_stroke(mut track, strike(i), pan, 0.30, 1.14) }
+        else { type_stroke(mut track, strike(i), pan, 0.95, 0.94) }
+    }
+    bloodshot.write_wav_i16(path, track.master_clean(-22.0, -2.5))?
+    bloodshot.AudioClip.single(path)
+}
+
+// ---- assembly -----------------------------------------------------------
+
+priv const FONTS: str = "../../films/fonts"
+priv const MENLO: str = "/System/Library/Fonts/Menlo.ttc#Menlo-Regular"
+priv fn fonts() -> Vec<bloodshot.FontSpec> {
+    [
+        bloodshot.FontSpec { slot: ROMAN, spec: "$FONTS/EBGaramond.ttf" }
+        bloodshot.FontSpec { slot: ITALIC, spec: "$FONTS/EBGaramond-Italic.ttf" }
+        bloodshot.FontSpec { slot: CAPTION, spec: MENLO }
+    ]
+}
+
+priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let script = read_script("../../films/qcic_journey.md")?
+    // Widths are measured here, before the film opens its fonts.
+    let _ = bloodshot.register_font_file("$FONTS/EBGaramond.ttf", ROMAN)
+    let _ = bloodshot.register_font_file("$FONTS/EBGaramond-Italic.ttf", ITALIC)
+    let _ = bloodshot.register_font_file(MENLO, CAPTION)
+    let g = bloodshot.Geometry3D {}
+    let plate = g.add(plate())
+    let card = g.add(bloodshot.Mesh3D.panel())
+    let w = g.add(solid("<svg viewBox=\"0 -65.3 93 66.9\"><path fill=\"#fff\" d=\"$LETTER_W\"/></svg>", CAPITAL, 66.0, LETTER_DEPTH)?)
+    let letters = g.add(letter(LETTER_Q, 76.3)?)
+    let _ = g.add(letter(LETTER_C, 71.0)?)
+    let _ = g.add(letter(LETTER_I, 34.0)?)
+    let _ = g.add(letter_edge(LETTER_Q, 76.3)?)
+    let _ = g.add(letter_edge(LETTER_C, 71.0)?)
+    let _ = g.add(letter_edge(LETTER_I, 34.0)?)
+    let dust = g.image(DUST, DUST, dust_pixels())?
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Opening")
+    seq.seek(at(LENGTH_S))
+    bloodshot.Scene<Journey> {
+        title: "QCIC, the journey", duration_ns: at(LENGTH_S), tl: seq.compile_timeline()?, geometry: move g, fonts: fonts()
+        spec: bloodshot.CanvasSpec { trace_detail: 2u32, ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Journey {
+            english: line_up(script, "english", 5, MOTTO, ROMAN)
+            latin: line_up(script, "latin", 4, LATIN, ITALIC)
+            base: bloodshot.centered_baseline_y(0.0, MOTTO * 16.0 / 13.0, MOTTO, ROMAN)
+            source: bloodshot.exact_advance(line_of(script, "latin.source"), 24.0, ROMAN)
+            captions: line_up(script, "caption", 4, CC, CAPTION, true)
+            plate, card, w, letters, dust, script: move script
+        }
+        auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path)?] } else { [] }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try {
+            params.apply_cli_overrides()?
+            let .Some(opts) = params.finish()? else { return 0u8 }
+            let wav: Option<str> = if opts.uses_audio() { .Some("target/qcic_journey.wav") } else { .None }
+            bloodshot.run_scene_cli(build_scene(wav)?, opts)
+        } catch {
+            e => { std.sys.Stdio.eprintln("QCIC journey: ${e.detail}"); 1u8 }
+        }
+    }
+}
