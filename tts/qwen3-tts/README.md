@@ -11,6 +11,8 @@ Always use `uv` with `--prerelease=allow` (mlx-audio is pre-release).
   - Comparing by listening, not much difference in quality, and perhaps 0.6B is
     slightly better.
 - `basic.py`: loops sometimes hang
+- [ ] Whisper model path is gone (was in `bun-one/apps/whisper`): set a new one.
+      prosodio has the models, in `data/transcribe/models/`
 
 ## Usage
 

@@ -19,6 +19,8 @@ mlx-audio.
   - [x] Extract chapter text from the epub
   - [x] Re-transcribe snippets with whisper-cli (verify text matches)
 - [ ] Stitch screenplay parts into one audio file
+- [ ] Whisper model path is gone (was in `bun-one/apps/whisper`): set a new one.
+      prosodio has the models, in `data/transcribe/models/`
 
 ## Notes
 
