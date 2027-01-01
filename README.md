@@ -28,6 +28,11 @@ At this stage, only these top-level directories are actively curated:
 Everything else at the repo root is considered "legacy": not necessarily dead,
 just not yet placed into the consolidated homes above.
 
+## Published from this repo
+
+- [2023 hackathon slides](https://slides.ai-garden.v.imetrical.com/), from
+  `langchain-js-local-ollama/slides/export` (Vercel)
+
 ```text
 ai-garden/
   agents/           # AI runners + harnesses

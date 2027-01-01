@@ -1,5 +1,11 @@
 # LangChain Q&A with Javascript and Local Ollama Engine
 
+> Legacy, kept because its slides are still published from here.
+> Every push to `main` makes Vercel redeploy `slides/export`, as is, no build.
+> Settings (folder, Node version) are on vercel.com, project `ai-garden`.
+> If a push shows a failed deploy, look there first. Node 18 being
+> discontinued broke it until 2026-12-31.
+
 See <https://js.langchain.com/docs/use_cases/question_answering/local_retrieval_qa>
 
 > For example, here we show how to run Llama 2 locally (e.g., on your laptop) using local embeddings, a local vector store, and a local LLM. You can check out other open-source models supported by Ollama here.
