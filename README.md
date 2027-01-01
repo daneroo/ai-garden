@@ -10,7 +10,6 @@ experiments and projects into coherent workspaces.
 _Warning:_ Keep λ < μ or unbounded growth.
 
 - [TODO Inbox](./plans/README.md)
-- [Legacy](./README-legacy.md)
 
 ## Structure
 
@@ -53,6 +52,3 @@ ai-garden/
 
 The other top level directories need to be accounted for: moved, merged,
 removed. This is the basis for future cleanup.
-
-See [README-legacy.md](README-legacy.md) for historical notes and
-pre-consolidation TODOs.
