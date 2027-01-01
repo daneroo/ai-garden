@@ -1,13 +1,14 @@
 /// QCIC, the journey: from a single W to a single rust sphere.
 /// Every word on screen comes from qcic_journey.md, read when the film starts.
 /// Text sits in stage points (960 x 540); the 3D world is 3.15 units tall, so 1 unit is 171.4 points.
-/// Built scene by scene. So far: the opening.
+/// Built scene by scene. So far: the motto, Tailscale, NATS and the winding.
+/// Still to come, before the winding: the visits to the three apps, then the end.
 namespace bloodshot.qcic_journey
 
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 
 priv const TAU: f32 = 6.2831853
-priv const LENGTH_S: f32 = 20.0
+priv const LENGTH_S: f32 = 57.0
 /// Stage points in one unit of the 3D world, on the plane of the text.
 priv const UNIT: f32 = 171.42857
 priv const EDGE: f32 = 0.02
@@ -29,7 +30,17 @@ priv fn mix(a: f32, b: f32, x: f32) -> f32 { a + (b - a) * x }
 priv fn fract(x: f32) -> f32 { x - std.f32.floor(x) }
 priv fn chance(i: u64, salt: u64) -> f32 { fract(std.f32.sin((i * 7 + salt * 131 + 1).to_f32() * 12.9898) * 43758.547) }
 
-// ---- letters ------------------------------------------------------------
+priv const RIBBONS: u64 = 7
+priv const TUBE: f32 = 0.4472136
+priv const FIT: f32 = 0.9970944
+priv const HALF_WIDTH: f32 = 0.104
+priv const EARTH_TILT: f32 = 23.44
+/// How far out the apps stand, before the winding.
+priv const CIRCLE: f32 = 1.5
+/// Steps along a strand, points around it, and points across a band.
+priv const ROWS: u64 = 200
+priv const SIDES: u64 = 10
+priv const ACROSS: u64 = 6
 
 priv fn grid(mut m: bloodshot.Mesh3D, base: u64, rows: u64, cols: u64, outward: bool) {
     let row = cols + 1
@@ -42,6 +53,161 @@ priv fn grid(mut m: bloodshot.Mesh3D, base: u64, rows: u64, cols: u64, outward: 
         }
     }
 }
+
+// ---- the ring, finished -------------------------------------------------
+
+/// A point `t` radians along a ribbon, `across` from its middle, `lift` off its face.
+priv fn on_ribbon(ribbon: u64, t: f32, across: f32, lift: f32) -> bloodshot.V3 {
+    let around = TAU * ribbon.to_f32() / RIBBONS.to_f32() + t
+    let ct = std.f32.cos(around)
+    let st = std.f32.sin(around)
+    let cp = std.f32.cos(t)
+    let sp = std.f32.sin(t)
+    let reach = 1.0 + TUBE * cp
+    let normal = v(cp * ct, cp * st, sp)
+    let along = v(0.0 - TUBE * sp * ct - reach * st, 0.0 - TUBE * sp * st + reach * ct, TUBE * cp).unit()
+    let wide = normal.cross(along)
+    v(reach * ct, reach * st, TUBE * sp).add(wide.mul(across)).add(normal.mul(lift - 1.1 * across * across)).mul(FIT)
+}
+
+// ---- the winding --------------------------------------------------------
+
+/// The network at one moment of the film, on its way to becoming the ring.
+@derive(Copy)
+priv struct Moment { priv now: f32 }
+
+/// How far a strand has grown out of its app.
+priv fn Moment.grown(m: Moment, ribbon: u64, side: u64) -> f32 {
+    let start = 33.4 + 0.11 * ribbon.to_f32() + 0.35 * side.to_f32()
+    std.f32.max(from_to(m.now, start, start + 1.7), 0.002)
+}
+/// 0 is a network between apps, 1 is the ring. Ribbons wind one after the other.
+priv fn Moment.wound(m: Moment, ribbon: u64) -> f32 { from_to(m.now - WIND, 0.16 * ribbon.to_f32(), 3.4 + 0.16 * ribbon.to_f32()) }
+/// How far the enamel has run along its ribbon.
+priv fn Moment.poured(m: Moment, ribbon: u64) -> f32 { from_to(m.now - WIND, 2.2 + 0.16 * ribbon.to_f32(), 5.0 + 0.16 * ribbon.to_f32()) }
+
+/// Where an app stands, in the network.
+priv fn app_height(app: u64) -> f32 { 0.34 * std.f32.sin(TAU * 2.0 * (app % RIBBONS).to_f32() / RIBBONS.to_f32()) }
+
+/// Distance from the axis, angle around it, and height.
+@derive(Copy)
+priv struct Polar { priv reach: f32, priv angle: f32, priv up: f32 }
+priv fn Polar.point(p: Polar) -> bloodshot.V3 { v(p.reach * std.f32.cos(p.angle), p.reach * std.f32.sin(p.angle), p.up) }
+
+/// On the straight wire from an app to its next (`hop` 1) or next but one (`hop` 2) neighbor.
+priv fn on_wire(app: u64, hop: u64, s: f32) -> Polar {
+    let gap = TAU * hop.to_f32() / RIBBONS.to_f32()
+    let x = CIRCLE * mix(1.0, std.f32.cos(gap), s)
+    let y = CIRCLE * s * std.f32.sin(gap)
+    let sag = 0.10 * std.f32.sin(0.5 * TAU * s) * (if hop == 1 { 1.0 } else { -1.0 })
+    Polar {
+        reach: std.f32.sqrt(x * x + y * y)
+        angle: TAU * app.to_f32() / RIBBONS.to_f32() + std.f32.atan2(y, x)
+        up: mix(app_height(app), app_height(app + hop), s) + sag
+    }
+}
+
+/// The same point of the strand once it is an edge of the ribbon.
+priv fn on_edge(ribbon: u64, across: f32, t: f32) -> Polar {
+    let p = on_ribbon(ribbon, t, across, 0.0)
+    let expected = TAU * ribbon.to_f32() / RIBBONS.to_f32() + t
+    let c = std.f32.cos(expected)
+    let s = std.f32.sin(expected)
+    // The small angle by which the edge leads or trails the middle of the ribbon.
+    let lead = std.f32.atan2(p.y * c - p.x * s, p.x * c + p.y * s)
+    Polar { reach: std.f32.sqrt(p.x * p.x + p.y * p.y), angle: expected + lead, up: p.z }
+}
+
+/// A strand on its way from wire to edge. It turns around the axis as it winds.
+priv fn strand(m: Moment, ribbon: u64, side: u64, t: f32) -> Polar {
+    let w = m.wound(ribbon)
+    let wire = on_wire(ribbon, side + 1, t / TAU)
+    let edge = on_edge(ribbon, if side == 0 { 0.0 - HALF_WIDTH } else { HALF_WIDTH }, t)
+    Polar { reach: mix(wire.reach, edge.reach, w), angle: mix(wire.angle, edge.angle, w), up: mix(wire.up, edge.up, w) }
+}
+
+/// Vertices worked out once per frame, row by row.
+priv struct Shape { priv vertices: Vec<bloodshot.PatchVertex> }
+impl bloodshot.PatchSource for Shape {
+    fn sample_vertex(source: Shape, index: u64, t_ns: u64) -> bloodshot.PatchVertex { source.vertices[index] }
+}
+
+priv fn strands(m: Moment) -> Shape {
+    let out: Vec<bloodshot.PatchVertex> = Vec.with_capacity(2 * RIBBONS * (ROWS + 1) * (SIDES + 1))
+    let eps: f32 = 0.01
+    for r in 0..RIBBONS {
+        let w = m.wound(r)
+        for side in 0..2u64 {
+            let grown = m.grown(r, side)
+            for i in 0..=ROWS {
+                let t = TAU * grown * i.to_f32() / ROWS.to_f32()
+                let here = strand(m, r, side, t)
+                let middle = here.point()
+                let along = strand(m, r, side, t + eps).point().sub(strand(m, r, side, t - eps).point()).unit()
+                // A direction off the strand: up for a wire, off the face for an edge.
+                let off = mix(TAU * 0.25, t, w)
+                let guide = v(std.f32.cos(off) * std.f32.cos(here.angle), std.f32.cos(off) * std.f32.sin(here.angle), std.f32.sin(off))
+                let wide = guide.cross(along).unit()
+                let high = along.cross(wide)
+                for j in 0..=SIDES {
+                    let turn = TAU * j.to_f32() / SIDES.to_f32()
+                    let normal = wide.mul(std.f32.cos(turn)).add(high.mul(std.f32.sin(turn)))
+                    out.push(bloodshot.PatchVertex { point: middle.add(normal.mul(EDGE)), normal })
+                }
+            }
+        }
+    }
+    Shape { vertices: move out }
+}
+
+/// A point of the enamel: stretched between the two strands, and curved like the ribbon once they are home.
+priv fn on_band(m: Moment, ribbon: u64, t: f32, across: f32, lift: f32) -> bloodshot.V3 {
+    let w = m.wound(ribbon)
+    let share = 0.5 + 0.5 * across / HALF_WIDTH
+    let left = strand(m, ribbon, 0, t).point()
+    let right = strand(m, ribbon, 1, t).point()
+    let flat = left.add(right.sub(left).mul(share))
+    let low = on_ribbon(ribbon, t, 0.0 - HALF_WIDTH, 0.0)
+    let bulge = on_ribbon(ribbon, t, across, lift).sub(low.add(on_ribbon(ribbon, t, HALF_WIDTH, 0.0).sub(low).mul(share)))
+    flat.add(bulge.mul(w))
+}
+
+priv fn enamels(m: Moment) -> Shape {
+    let out: Vec<bloodshot.PatchVertex> = Vec.with_capacity(2 * RIBBONS * (ROWS + 1) * (ACROSS + 1))
+    let eps: f32 = 0.004
+    // The enamel runs ahead in the middle: a round tongue this long.
+    let tongue: f32 = 0.5
+    for r in 0..RIBBONS {
+        let front = m.poured(r) * (TAU + tongue)
+        for side in 0..2u64 {
+            let lift: f32 = if side == 0 { 0.007 } else { -0.007 }
+            for i in 0..=ROWS {
+                let t = std.f32.min(front, TAU) * i.to_f32() / ROWS.to_f32()
+                let late = ui.clamp01((t - (front - tongue)) / tongue)
+                let half = HALF_WIDTH * std.f32.sqrt(std.f32.max(1.0 - late * late, 0.0001))
+                for j in 0..=ACROSS {
+                    let a = half * (2.0 * j.to_f32() / ACROSS.to_f32() - 1.0)
+                    let du = on_band(m, r, t + eps, a, lift).sub(on_band(m, r, t - eps, a, lift))
+                    let da = on_band(m, r, t, a + eps, lift).sub(on_band(m, r, t, a - eps, lift))
+                    let normal = du.cross(da).unit()
+                    out.push(bloodshot.PatchVertex { point: on_band(m, r, t, a, lift), normal: if side == 0 { normal } else { normal.mul(-1.0) } })
+                }
+            }
+        }
+    }
+    Shape { vertices: move out }
+}
+
+/// The first pose, and which points form triangles: that part never changes.
+priv fn rest(shape: Shape, pieces: u64, cols: u64, two_faced: bool) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for p in shape.vertices { m.vertex(p.point, p.normal, 0.0, 0.0) }
+    for i in 0..pieces { grid(mut m, i * (ROWS + 1) * (cols + 1), ROWS, cols, !two_faced || i % 2 == 0) }
+    m
+}
+
+// ---- letters ------------------------------------------------------------
+
 
 /// Outlines from EB Garamond, 100 units to the em.
 priv const LETTER_Q: str = "M74.4 24.8Q67.2 24.8 62.2 22.8Q57.1 20.7 52.3 17.3Q48.4 14.5 44.9 12Q41.4 9.4 36.5 5.4Q33 2.5 30.1 1.3Q27.1 0 25-1Q20.9-2.9 17.2-5.6Q13.5-8.3 10.7-12Q7.8-15.7 6.2-20.6Q4.5-25.4 4.5-31.5Q4.5-38.3 6.7-44.6Q8.9-50.8 13.2-55.7Q17.5-60.6 23.9-63.5Q30.3-66.4 38.6-66.4Q45.2-66.4 51.2-64Q57.2-61.7 61.8-57.4Q66.4-53 69.1-47Q71.8-40.9 71.8-33.5Q71.8-25.9 69-19Q66.3-12.1 60.9-7Q55.5-1.9 47.5 0.2Q46.7 0.4 46.7 0.9Q46.7 1.4 47.1 1.8Q50 4.9 53.1 7.6Q56.1 10.2 59.8 12.9Q64.8 16.5 69.2 17.9Q73.5 19.2 79.3 19.2Q81.1 19.2 82.7 19Q84.2 18.8 84.9 18.5Q85.4 18.3 85.9 18.2Q86.4 18.1 86.8 18.1Q87.9 18.1 87.9 18.9Q87.9 19.8 87.6 20.3Q87.2 20.8 86.1 21.5Q83.3 23.2 80.3 24Q77.2 24.8 74.4 24.8ZM39.2-2.6Q50.7-2.6 56.5-9.7Q62.2-16.8 62.2-28.6Q62.2-35.5 60.6-41.6Q59-47.7 55.9-52.4Q52.7-57 48-59.6Q43.3-62.2 37-62.2Q25.7-62.2 19.9-55.2Q14.1-48.2 14.1-36.5Q14.1-29.5 15.7-23.4Q17.2-17.3 20.4-12.6Q23.5-7.9 28.2-5.2Q32.9-2.6 39.2-2.6Z"
@@ -146,6 +312,9 @@ priv fn plate() -> bloodshot.Mesh3D {
 priv fn metal(bright: f32) -> bloodshot.Material3D {
     bloodshot.Material3D { albedo: v(0.78, 0.346, 0.124).mul(bright), metallic: 1.0, roughness: 0.34 }
 }
+priv fn enamel() -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: v(0.010, 0.040, 0.165), roughness: 0.57, clearcoat: 0.25, coat_roughness: 0.37 }
+}
 /// The background, when it is a surface that can be struck: dull when flat, a little
 /// polished where it is raised.
 priv fn midnight(raised: bool) -> bloodshot.Material3D {
@@ -173,6 +342,9 @@ pub struct Journey {
     /// Q, C, I, then their rims.
     priv letters: bloodshot.MeshId
     priv dust: bloodshot.Map3D
+    priv ball: bloodshot.MeshId
+    priv wires: bloodshot.DynamicMesh3D
+    priv bands: bloodshot.DynamicMesh3D
 }
 
 priv fn nth(id: bloodshot.MeshId, i: u64) -> bloodshot.MeshId { bloodshot.MeshId { index: id.index + i.to_u32() } }
@@ -186,6 +358,11 @@ impl bloodshot.Painter for Journey {
             emboss(r, now, mut stage)
             motto(r, now, mut view, mut stage)
             caption(r, now, mut view, mut stage)
+            dots(r, now, mut stage)
+            network(r, now, mut stage)
+            messages(r, now, mut stage)
+            note(r, mut view, mut stage, "tailscale", now, 25.2, 30.6)
+            note(r, mut view, mut stage, "nats", now, 34.0, 45.6)
         }
     }
 }
@@ -198,7 +375,8 @@ priv fn light(r: Journey, now: f32, mut stage: bloodshot.Stage) {
         spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32
         environment: v(0.010, 0.016, 0.034), exposure: 0.02 + 1.18 * lit
     })
-    stage.scene3d.instance(r.plate, bloodshot.Transform3D.at(v(0.0, 0.0, PLATE)).compose(bloodshot.Transform3D {}.scaled(6.0, 4.0, 1.0)), midnight(false))
+    if now < SHRINK { stage.scene3d.instance(r.plate, bloodshot.Transform3D.at(v(0.0, 0.0, PLATE)).compose(bloodshot.Transform3D {}.scaled(6.0, 4.0, 1.0)), midnight(false)) }
+    else { stage.scene3d.instance(r.plate, bloodshot.Transform3D.at(v(0.0, 0.0, -3.2)).compose(bloodshot.Transform3D {}.scaled(16.0, 9.0, 1.0)), bloodshot.Material3D { albedo: v(0.005, 0.013, 0.038), roughness: 0.9 }) }
     let up = v(0.0, 1.0, 0.0)
     let middle = v(0.0, 0.0, 0.0)
     stage.scene3d.area_light(r.card, v(-3.6, 3.9, 4.6), middle, up, 2.6, 2.6, v(230.0, 186.0, 136.0))
@@ -302,10 +480,10 @@ priv fn emboss(r: Journey, now: f32, mut stage: bloodshot.Stage) {
     let places = [(0u64, -1.66f32), (1u64, -0.20f32), (2u64, 0.83f32), (1u64, 1.86f32)]
     for i in 0..4u64 {
         let t = now - strike(i)
-        if t <= 0.0 { continue }
+        if t <= 0.0 || now >= SHRINK { continue }
         // Out in a twentieth of a second, a little too far, then home.
         let hit = ui.clamp01(t / 0.05)
-        let out = hit * (1.0 + 0.55 * std.f32.exp(0.0 - t * 16.0))
+        let out = hit * (1.0 + 0.55 * std.f32.exp(0.0 - t * 16.0)) * (1.0 - from_to(now, 19.9, 20.7))
         let (shape, x) = places[i]
         let size: f32 = 0.80
         let at = bloodshot.Transform3D.at(v((x * 1.02 - 0.05) * size, 0.40, PLATE - 0.075 + 0.062 * out))
@@ -339,6 +517,174 @@ priv fn caption(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, m
         .compose(bloodshot.Transform3D {}.scaled((right - left) * 0.5 / UNIT * FAR, 17.0 / UNIT * FAR * shown, 1.0))
     stage.scene3d.instance(r.plate, at, bloodshot.Material3D { albedo: v(0.0005, 0.0005, 0.0005), roughness: 1.0 })
     for i in 0..=heard { say(mut view, mut stage, "cc.$i", line_of(r.script, "caption.${i + 1}"), r.captions[i].x, CC_Y, CC, CAPTION, WHITE, shown * from_to(now, strike(i), strike(i) + 0.14)) }
+}
+
+// ---- 2. Tailscale: nine dots --------------------------------------------
+
+/// The surface we wrote on starts to shrink: it was a ball all along.
+priv const SHRINK: f32 = 20.8
+priv const DOT: f32 = 0.17
+priv const SPACING: f32 = 0.52
+/// Where the dots, and then the network, stand beside the text.
+priv const ASIDE: f32 = 0.95
+
+/// Which dot of the nine becomes which app, so that none of them cross.
+priv const APP_DOT: [u64; 7] = [5, 2, 1, 0, 3, 6, 8]
+priv const QCIC_DOT: u64 = 4
+priv const NATS_DOT: u64 = 7
+/// The lit dots of Tailscale's mark: the middle row, and the one below its center.
+priv fn lit(dot: u64) -> bool { dot == 3 || dot == 4 || dot == 5 || dot == 7 }
+
+priv fn sized(at: bloodshot.V3, size: f32) -> bloodshot.Transform3D {
+    bloodshot.Transform3D.at(at).compose(bloodshot.Transform3D {}.scaled(size, size, size))
+}
+
+/// A blue ball, rusted over by `rust`: 0 is none of it, 1 is all of it.
+priv fn ball(r: Journey, at: bloodshot.V3, size: f32, blue: bloodshot.Material3D, rust: f32, mut stage: bloodshot.Stage) {
+    if size < 0.003 { return }
+    if rust < 1.0 { stage.scene3d.instance(r.ball, sized(at, size), blue) }
+    if rust <= 0.0 { return }
+    let skin = metal(0.72)
+    if rust < 1.0 { skin.alpha_map = r.dust; skin.alpha_cutoff = 1.0 - 0.98 * rust }
+    stage.scene3d.instance(r.ball, sized(at, size * 1.004), skin)
+}
+
+/// How much larger than life the nine dots are: at first, one of them fills the world.
+priv fn zoom(now: f32) -> f32 { std.f32.exp(mix(std.f32.ln(80.0 / DOT), 0.0, from_to(now, SHRINK, 25.4))) }
+
+priv fn grid_place(dot: u64, now: f32) -> bloodshot.V3 {
+    let k = zoom(now)
+    let back = from_to(now, SHRINK, 25.4)
+    let col = (dot % 3).to_f32() - 1.0
+    let row = 1.0 - (dot / 3).to_f32()
+    v(ASIDE * back + col * SPACING * k, row * SPACING * k, mix(PLATE - DOT * k, 0.0, back))
+}
+
+priv fn dots(r: Journey, now: f32, mut stage: bloodshot.Stage) {
+    if now < SHRINK { return }
+    let k = zoom(now)
+    let near = from_to(now, 22.7, 24.6)
+    let flat = midnight(false)
+    let shiny = enamel()
+    let surface = bloodshot.Material3D {
+        albedo: flat.albedo.mul(1.0 - near).add(shiny.albedo.mul(near)), roughness: mix(1.0, shiny.roughness, near)
+        clearcoat: shiny.clearcoat * near, coat_roughness: shiny.coat_roughness
+    }
+    let net = network_pose(now)
+    // The middle one is QCIC. It rusts first, and stays in the middle of everything.
+    let inside = from_to(now, 31.0, 33.0)
+    let middle = grid_place(QCIC_DOT, now).mul(1.0 - inside).add(net.point(v(0.0, 0.0, 0.0)).mul(inside))
+    ball(r, middle, DOT * k * mix(1.0, 0.62, inside), surface, from_to(now, 23.8, 25.8), mut stage)
+    if k > 12.0 { return }
+    for app in 0..RIBBONS {
+        let dot = APP_DOT[app]
+        let m = Moment { now }
+        let left = 1.0 - m.poured(app)
+        if left < 0.0001 { continue }
+        let u = from_to(now, 30.9 + 0.08 * app.to_f32(), 32.9 + 0.08 * app.to_f32())
+        let home = strand(m, app, 0, 0.0).point().add(strand(m, app, 1, 0.0).point()).mul(0.5)
+        let at = grid_place(dot, now).mul(1.0 - u).add(net.point(home).mul(u))
+        let rust = if lit(dot) { from_to(now, 24.4, 26.2) * (1.0 - from_to(now, 31.0, 32.6)) } else { 0.0 }
+        ball(r, at, DOT * k * std.f32.pow(left, 0.3333) * (1.0 + 0.30 * heard(app, now)), surface, rust, mut stage)
+    }
+    // The eighth is NATS. It swells, and breaks up into messages.
+    let swell = from_to(now, 35.0, 36.0)
+    if now < BURST {
+        let u = from_to(now, 31.3, 33.3)
+        let at = grid_place(NATS_DOT, now).mul(1.0 - u).add(net.point(NATS_HOME).mul(u))
+        ball(r, at, DOT * k * (1.0 + 0.35 * swell), surface, from_to(now, 24.4, 26.2), mut stage)
+    }
+}
+
+// ---- 3. NATS: messages on the strands -----------------------------------
+
+priv const BURST: f32 = 36.0
+priv const NATS_HOME: bloodshot.V3 = bloodshot.V3 { x: 0.0, y: 0.0, z: 0.62 }
+/// The winding starts here. The visits to the apps will come before it.
+priv const WIND: f32 = 47.0
+/// Size and height of the ring at the end.
+priv const FINAL: f32 = 0.88
+priv const FINAL_UP: f32 = 0.10
+
+/// The network leans back and turns slowly. The ring stands up in the middle, and breathes.
+priv fn network_pose(now: f32) -> bloodshot.Transform3D {
+    let t = now - WIND
+    let upright = from_to(t, -0.4, 4.6)
+    let lean = mix(56.0, 0.0, upright) - EARTH_TILT * 0.5 * from_to(t, 5.6, 7.6)
+    let turn = mix(0.16 * (now - 31.5), 2.8 + (t - 2.0) * 0.18, upright)
+    let size = mix(0.80, FINAL, upright)
+    bloodshot.Transform3D.at(v(mix(ASIDE, 0.0, from_to(t, -1.2, 2.6)), FINAL_UP * upright, 0.0))
+        .compose(bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), 0.0 - lean * TAU / 360.0))
+        .compose(bloodshot.Transform3D {}.scaled(size, size, size))
+        .compose(bloodshot.transform_axis_angle(v(0.0, 0.0, 1.0), turn))
+}
+
+priv fn network(r: Journey, now: f32, mut stage: bloodshot.Stage) {
+    if now < 33.4 { return }
+    let m = Moment { now }
+    let at = network_pose(now)
+    let t_ns = bloodshot.ms((now * 1000.0).to_u64())
+    stage.scene3d.dynamic_instance(r.wires, strands(m), t_ns, at, metal(0.5))
+    if m.poured(0) > 0.001 { stage.scene3d.dynamic_instance(r.bands, enamels(m), t_ns, at, enamel()) }
+}
+
+/// One app speaks, then another. A message takes one hop to its four neighbors, and two to the rest.
+priv const ROUNDS: u64 = 4
+priv const SPEAKERS: [u64; 4] = [0, 3, 6, 2]
+priv const HOP: f32 = 0.95
+priv fn app_after(app: u64, n: u64) -> u64 { (app + n) % RIBBONS }
+priv fn said(round: u64) -> f32 { 37.5 + 2.1 * round.to_f32() }
+
+/// A node stirs when it speaks or hears: up fast, down slowly.
+priv fn stir(t: f32) -> f32 { if t <= 0.0 { 0.0 } else { std.f32.min(t * 12.0, 1.0) * std.f32.exp(0.0 - t * 5.0) } }
+priv fn heard(app: u64, now: f32) -> f32 {
+    let sum = stir(now - BURST - 1.0)
+    for round in 0..ROUNDS {
+        let away = (app + RIBBONS - SPEAKERS[round]) % RIBBONS
+        let hops: f32 = if away == 0 { 0.0 } else if away == 3 || away == 4 { 2.0 } else { 1.0 }
+        sum += stir(now - said(round) - hops * HOP)
+    }
+    std.f32.min(sum, 1.0)
+}
+
+priv fn messages(r: Journey, now: f32, mut stage: bloodshot.Stage) {
+    if now < BURST || now > said(ROUNDS) + 1.0 { return }
+    let m = Moment { now }
+    let net = network_pose(now)
+    // NATS breaks up: one sphere for each app.
+    if now < BURST + 1.0 {
+        let u = ease(now - BURST)
+        for app in 0..RIBBONS {
+            let goal = strand(m, app, 0, 0.0).point()
+            let arc = NATS_HOME.mul(1.0 - u).add(goal.mul(u)).add(v(0.0, 0.0, 0.5 * u * (1.0 - u)))
+            ball(r, net.point(arc), mix(0.085, 0.05, u), enamel(), 1.0, mut stage)
+        }
+    }
+    for round in 0..ROUNDS {
+        let t = now - said(round)
+        if t <= 0.0 || t >= 2.0 * HOP { continue }
+        let from = SPEAKERS[round]
+        // Strand, which of its app's two, and whether the message runs against its direction.
+        let first = [(from, 0u64, false), (from, 1u64, false), (app_after(from, 6), 0u64, true), (app_after(from, 5), 1u64, true)]
+        let second = [(app_after(from, 2), 0u64, false), (app_after(from, 4), 0u64, true)]
+        let u = ease(fract(t / HOP))
+        if t < HOP { for (ribbon, side, against) in first { run(r, m, net, ribbon, side, if against { 1.0 - u } else { u }, mut stage) } }
+        else { for (ribbon, side, against) in second { run(r, m, net, ribbon, side, if against { 1.0 - u } else { u }, mut stage) } }
+    }
+}
+
+priv fn run(r: Journey, m: Moment, net: bloodshot.Transform3D, ribbon: u64, side: u64, along: f32, mut stage: bloodshot.Stage) {
+    ball(r, net.point(strand(m, ribbon, side, TAU * along).point()), 0.058, enamel(), 1.0, mut stage)
+}
+
+/// A name and two lines, on the left.
+priv fn note(r: Journey, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, name: str, now: f32, from: f32, to: f32) {
+    if now < from || now > to { return }
+    say(mut view, mut stage, "$name.0", line_of(r.script, name), 92.0, 186.0, 58.0, ROMAN, WHITE, during(now, from, from + 0.9, to - 0.8, to))
+    for i in 0..2u64 {
+        let start = from + 0.8 + 1.1 * i.to_f32()
+        say(mut view, mut stage, "$name.${i + 1}", line_of(r.script, "$name.${i + 1}"), 94.0, 272.0 + 36.0 * i.to_f32(), 27.0, ITALIC, MIST, during(now, start, start + 0.9, to - 0.8, to))
+    }
 }
 
 // ---- the words ----------------------------------------------------------
@@ -433,6 +779,22 @@ priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails 
         if i % 2 == 0 { type_stroke(mut track, strike(i), pan, 0.30, 1.14) }
         else { type_stroke(mut track, strike(i), pan, 0.95, 0.94) }
     }
+    // The surface shrinks to a ball, and nine dots appear.
+    track.sweep(at(SHRINK), 4200.0, 700.0, 130.0, 1.0, 0.0, 0.3, 0.10)
+    track.chime(at(25.0), 146.83, 2200.0, 0.3, 0.3, 0.20)
+    // Each strand grows with a small pluck, up the scale.
+    let scale = [293.66f64, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46]
+    for i in 0..RIBBONS { track.chime(at(33.6 + 0.16 * i.to_f32()), scale[i], 900.0, 0.2, 0.3, 0.09) }
+    for i in 0..RIBBONS { track.chime(at(BURST + 0.9 + 0.03 * i.to_f32()), scale[i] * 2.0, 700.0, 0.2, 0.4, 0.05) }
+    // One voice, then everyone who heard it.
+    for round in 0..ROUNDS {
+        let note = scale[SPEAKERS[round]]
+        track.chime(at(said(round)), note * 0.5, 1100.0, 0.3, 0.3, 0.20)
+        for i in 0..4u64 { track.chime(at(said(round) + HOP + 0.02 * i.to_f32()), note, 700.0, 0.2, 0.3, 0.05) }
+        for i in 0..2u64 { track.chime(at(said(round) + 2.0 * HOP + 0.02 * i.to_f32()), note * 2.0, 800.0, 0.2, 0.3, 0.04) }
+    }
+    track.sweep(at(WIND), 5000.0, 160.0, 1100.0, 1.2, 0.0, 0.0, 0.11)
+    for f in [73.42f64, 146.83, 220.0, 293.66] { track.chime(at(WIND + 5.6), f, 3600.0, 0.3, 0.0, 0.20) }
     bloodshot.write_wav_i16(path, track.master_clean(-22.0, -2.5))?
     bloodshot.AudioClip.single(path)
 }
@@ -465,9 +827,16 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
     let _ = g.add(letter_edge(LETTER_Q, 76.3)?)
     let _ = g.add(letter_edge(LETTER_C, 71.0)?)
     let _ = g.add(letter_edge(LETTER_I, 34.0)?)
+    let ball = g.add(bloodshot.Mesh3D.sphere(1.0, 6))
+    let done = Moment { now: LENGTH_S }
+    let wires = g.add_dynamic_mesh(rest(strands(done), 2 * RIBBONS, SIDES, false), false)?
+    let bands = g.add_dynamic_mesh(rest(enamels(done), 2 * RIBBONS, ACROSS, true), false)?
     let dust = g.image(DUST, DUST, dust_pixels())?
     let seq = bloodshot.Seq.new()
-    let _ = seq.beat("Opening")
+    for (start, name) in [(0.0f32, "Motto"), (SHRINK, "Tailscale"), (31.0f32, "NATS"), (WIND, "Winding")] {
+        seq.seek(at(start))
+        let _ = seq.beat(name)
+    }
     seq.seek(at(LENGTH_S))
     bloodshot.Scene<Journey> {
         title: "QCIC, the journey", duration_ns: at(LENGTH_S), tl: seq.compile_timeline()?, geometry: move g, fonts: fonts()
@@ -478,7 +847,7 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
             base: bloodshot.centered_baseline_y(0.0, MOTTO * 16.0 / 13.0, MOTTO, ROMAN)
             source: bloodshot.exact_advance(line_of(script, "latin.source"), 24.0, ROMAN)
             captions: line_up(script, "caption", 4, CC, CAPTION, true)
-            plate, card, w, letters, dust, script: move script
+            plate, card, w, letters, dust, ball, wires, bands, script: move script
         }
         auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path)?] } else { [] }
     }
