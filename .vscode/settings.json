@@ -23,8 +23,7 @@
   "deno.enablePaths": [
     "./deno-one",
     // temporary - until we merge all of these to bun or deno workspace
-    "./whisper-bench",
-    "./audio-deno-match"
+    "./whisper-bench"
   ],
 
   "files.associations": {
