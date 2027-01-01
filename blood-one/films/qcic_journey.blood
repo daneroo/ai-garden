@@ -8,7 +8,7 @@ namespace bloodshot.qcic_journey
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 
 priv const TAU: f32 = 6.2831853
-priv const LENGTH_S: f32 = 107.0
+priv const LENGTH_S: f32 = 160.5
 /// Stage points in one unit of the 3D world, on the plane of the text.
 priv const UNIT: f32 = 171.42857
 priv const EDGE: f32 = 0.02
@@ -202,7 +202,8 @@ priv fn enamels(m: Moment) -> Shape {
 /// The first pose, and which points form triangles: that part never changes.
 priv fn rest(shape: Shape, pieces: u64, cols: u64, two_faced: bool) -> bloodshot.Mesh3D {
     let m = bloodshot.Mesh3D {}
-    for p in shape.vertices { m.vertex(p.point, p.normal, 0.0, 0.0) }
+    // Where each point lies on the crumbling map.
+    for p in shape.vertices { m.vertex(p.point, p.normal, 0.4 * p.point.x + 0.2 * p.point.z, 0.4 * p.point.y) }
     for i in 0..pieces { grid(mut m, i * (ROWS + 1) * (cols + 1), ROWS, cols, !two_faced || i % 2 == 0) }
     m
 }
@@ -373,6 +374,9 @@ pub struct Journey {
     priv copy: bloodshot.MeshId
     /// Ten drawings for covers.
     priv emblems: bloodshot.MeshId
+    priv pilcrow: bloodshot.MeshId
+    priv mark: bloodshot.MeshId
+    priv poem: Vec<Word>
     /// Width of a fingerprint.
     priv digest: f32
     /// Width of each centered text, at 100 points.
@@ -395,10 +399,13 @@ impl bloodshot.Painter for Journey {
             messages(r, now, mut stage)
             ted1k(r, now, mut view, mut stage)
             scrobblecast(r, now, mut view, mut stage)
+            prosodio(r, now, mut view, mut stage)
+            finale(r, now, mut view, mut stage)
             note(r, mut view, mut stage, "tailscale", now, 25.2, 30.6)
             note(r, mut view, mut stage, "nats", now, 34.0, 45.4)
             note(r, mut view, mut stage, "ted1k", now, TED + 4.0, TED + 18.2)
             note(r, mut view, mut stage, "cast", now, CAST + 4.0, CAST + 25.9)
+            note(r, mut view, mut stage, "prosodio", now, PROSE + 4.0, PROSE + 33.9)
         }
     }
 }
@@ -406,7 +413,7 @@ impl bloodshot.Painter for Journey {
 priv fn light(r: Journey, now: f32, mut stage: bloodshot.Stage) {
     let cam = bloodshot.Camera3D.photograph(v(0.0, 0.0, 9.0), v(0.0, 0.0, 8.0), 9.0, 0.24, 0.686, 64.0)
     // Up out of the dark, and down again at the very end.
-    let lit = from_to(now, 0.0, 1.2)
+    let lit = from_to(now, 0.0, 1.2) * (1.0 - from_to(now, LENGTH_S - 1.6, LENGTH_S - 0.2))
     stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
         spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32
         environment: v(0.010, 0.016, 0.034), exposure: 0.02 + 1.18 * lit
@@ -585,6 +592,11 @@ priv fn ball(r: Journey, at: bloodshot.V3, size: f32, blue: bloodshot.Material3D
     stage.scene3d.instance(r.ball, sized(at, size * 1.004), skin)
 }
 
+/// Wears a surface away: 0 is whole, 1 is gone.
+priv fn crumble(r: Journey, mut mat: bloodshot.Material3D, worn: f32) {
+    if worn > 0.0 { mat.alpha_map = r.dust; mat.alpha_cutoff = 0.02 + 0.98 * worn }
+}
+
 /// How much larger than life the nine dots are: at first, one of them fills the world.
 priv fn zoom(now: f32) -> f32 { std.f32.exp(mix(std.f32.ln(80.0 / DOT), 0.0, from_to(now, SHRINK, 25.4))) }
 
@@ -610,7 +622,7 @@ priv fn dots(r: Journey, now: f32, mut stage: bloodshot.Stage) {
     // The middle one is QCIC. It rusts first, and stays in the middle of everything.
     let inside = from_to(now, 31.0, 33.0)
     let middle = grid_place(QCIC_DOT, now).mul(1.0 - inside).add(net.point(v(0.0, 0.0, 0.0)).mul(inside))
-    ball(r, middle, DOT * k * mix(1.0, 0.62, inside), surface, from_to(now, 23.8, 25.8), mut stage)
+    ball(r, middle, DOT * k * mix(1.0, 0.62, inside) * awake(now), surface, from_to(now, 23.8, 25.8), mut stage)
     if k > 12.0 { return }
     for app in 0..RIBBONS {
         let dot = APP_DOT[app]
@@ -637,7 +649,7 @@ priv fn dots(r: Journey, now: f32, mut stage: bloodshot.Stage) {
 priv const BURST: f32 = 36.0
 priv const NATS_HOME: bloodshot.V3 = bloodshot.V3 { x: 0.0, y: 0.0, z: 0.62 }
 /// The winding starts here, after the visits.
-priv const WIND: f32 = 97.0
+priv const WIND: f32 = 132.5
 /// Size and height of the ring at the end.
 priv const FINAL: f32 = 0.88
 priv const FINAL_UP: f32 = 0.10
@@ -646,8 +658,8 @@ priv const FINAL_UP: f32 = 0.10
 priv fn whole_pose(now: f32) -> bloodshot.Transform3D {
     let t = now - WIND
     let upright = from_to(t, -0.4, 4.6)
-    let lean = mix(56.0, 0.0, upright) - EARTH_TILT * 0.5 * from_to(t, 5.6, 7.6)
-    let turn = mix(carousel(now), FACE_CAST + 0.5 + (t - 2.0) * 0.18, upright)
+    let lean = mix(56.0, 0.0, upright) - EARTH_TILT * std.f32.sin(TAU * (t - 6.0) / 10.0) * from_to(t, 5.8, 8.0)
+    let turn = mix(carousel(now), FACE_PROSE + 0.5 + (t - 2.0) * 0.18, upright)
     let size = mix(0.80, FINAL, upright)
     bloodshot.Transform3D.at(v(mix(ASIDE, 0.0, from_to(t, -1.2, 2.6)), FINAL_UP * upright, 0.0))
         .compose(bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), 0.0 - lean * TAU / 360.0))
@@ -659,7 +671,7 @@ priv fn whole_pose(now: f32) -> bloodshot.Transform3D {
 @derive(Copy)
 priv struct Visit { priv start: f32, priv app: u64, priv stay: f32 }
 priv fn visit(now: f32) -> Visit {
-    if now < CAST - 0.2 { Visit { start: TED, app: 0, stay: 17.9 } } else { Visit { start: CAST, app: 5, stay: 25.6 } }
+    if now < CAST - 0.2 { Visit { start: TED, app: 0, stay: 17.9 } } else if now < PROSE - 0.2 { Visit { start: CAST, app: 5, stay: 25.6 } } else { Visit { start: PROSE, app: 2, stay: 33.6 } }
 }
 /// How close we are to the app.
 priv fn near(now: f32) -> f32 { let q = visit(now); during(now, q.start + 0.6, q.start + 3.2, q.start + q.stay + 0.5, q.start + q.stay + 2.9) }
@@ -672,11 +684,13 @@ priv fn opened(now: f32) -> f32 { let q = visit(now); during(now, q.start + 2.8,
 /// The turns that bring each visited app to the front, always the same way around.
 priv const FACE_TED: f32 = 4.712389
 priv const FACE_CAST: f32 = 6.507586
+priv const FACE_PROSE: f32 = 9.200380
 /// The network turns slowly, and stops with the app we visit in front.
 priv fn carousel(now: f32) -> f32 {
     let first = mix(0.16 * (now - 31.5), FACE_TED, from_to(now, TED - 1.0, TED + 2.2))
     let second = mix(first, FACE_CAST, from_to(now, CAST - 1.6, CAST + 2.4))
-    second + 0.16 * std.f32.max(now - WIND + 1.5, 0.0)
+    let third = mix(second, FACE_PROSE, from_to(now, PROSE - 1.6, PROSE + 2.4))
+    third + 0.16 * std.f32.max(now - WIND + 1.5, 0.0)
 }
 
 /// Where a visited app ends up: close to us, on the right.
@@ -700,8 +714,14 @@ priv fn network(r: Journey, now: f32, mut stage: bloodshot.Stage) {
     let m = Moment { now }
     let at = network_pose(now)
     let t_ns = bloodshot.ms((now * 1000.0).to_u64())
-    stage.scene3d.dynamic_instance(r.wires, strands(m), t_ns, at, metal(0.5))
-    if m.poured(0) > 0.001 { stage.scene3d.dynamic_instance(r.bands, enamels(m), t_ns, at, enamel()) }
+    let worn = ui.clamp01((now - RING_GOES) / 2.8)
+    if worn >= 1.0 { return }
+    let wire = metal(0.5)
+    let band = enamel()
+    crumble(r, mut wire, worn)
+    crumble(r, mut band, worn)
+    stage.scene3d.dynamic_instance(r.wires, strands(m), t_ns, at, wire)
+    if m.poured(0) > 0.001 { stage.scene3d.dynamic_instance(r.bands, enamels(m), t_ns, at, band) }
 }
 
 /// One app speaks, then another. A message takes one hop to its four neighbors, and two to the rest.
@@ -1256,6 +1276,142 @@ priv fn copies(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mu
     centered(r, mut view, mut stage, "cast.yes", line_of(r.script, "cast.converged"), 646.0, 392.0, 27.0, ITALIC, WHITE, compared(now, 23.1))
 }
 
+// ---- 6. prosodio: La Conscience, read aloud -----------------------------
+
+priv const PROSE: f32 = 95.6
+priv const PILCROW: str = "<svg viewBox=\"0 0 86.4 60\"><path fill=\"#fff\" d=\"M16 0H46V60H37V9H31V60H22V32H16A16 16 0 0 1 16 0Z\"/></svg>"
+
+/// A word of the poem: its line, its place on the stage, and when it is read.
+priv struct Word { priv text: str, priv line: u64, priv x: f32, priv wide: f32, priv from: f32, priv to: f32 }
+priv const LINES: u64 = 5
+priv const VERSE: f32 = 21.0
+priv const READ_FROM: f32 = PROSE + 10.0
+priv const READ_TO: f32 = PROSE + 31.0
+priv fn line_y(line: u64) -> f32 { 146.0 + 46.0 * line.to_f32() }
+
+/// Splits the poem into words. Long words take longer, a line's end is a breath, and the last line is slow.
+priv fn read_aloud(script: Map<str, str>) -> Vec<Word> needs { bloodshot.TextHost } {
+    let words: Vec<Word> = []
+    let t: f32 = 0.0
+    for line in 0..LINES {
+        let text = line_of(script, "poem.${line + 1}")
+        let before = ""
+        for part in text.split(" ") {
+            let x = 412.0 + (if before.len() > 0 { bloodshot.exact_advance(before, VERSE, ROMAN) } else { 0.0 })
+            let wide = bloodshot.exact_advance(part, VERSE, ROMAN)
+            let long = (0.9 + 0.022 * wide) * (if line + 1 == LINES { 1.5 } else { 1.0 })
+            words.push(Word { text: part.clone(), line, x, wide, from: t, to: t + long })
+            t += long
+            before = "$before$part "
+        }
+        t += 2.0
+    }
+    let k = (READ_TO - READ_FROM) / t
+    let out: Vec<Word> = []
+    for w in words { out.push(Word { text: w.text.clone(), line: w.line, x: w.x, wide: w.wide, from: READ_FROM + w.from * k, to: READ_FROM + w.to * k }) }
+    out
+}
+
+/// The voice's mark on a word: strong while it is read, and then it trails off.
+priv fn voiced(w: Word, now: f32) -> f32 { from_to(now, w.from - 0.10, w.from + 0.08) * (if now > w.to { std.f32.exp((w.to - now) * 2.6) } else { 1.0 }) }
+
+priv fn paged(now: f32, from: f32) -> f32 { during(now, PROSE + from, PROSE + from + 0.7, PROSE + 32.9, PROSE + 33.6) }
+
+priv fn prosodio(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let shown = opened(now)
+    if shown <= 0.01 || visit(now).app != 2 { return }
+    // The pilcrow speaks. Then it takes its place at the top of the page.
+    let seat = during(now, PROSE + 7.6, PROSE + 8.9, PROSE + 32.9, PROSE + 34.0)
+    let middle = CLOSE.add(v(-0.42, 0.0, 0.0)).mul(1.0 - seat).add(on_stage(424.0, 99.0, SURFACE + 0.13).mul(seat))
+    let size = mix(1.25, 0.15, seat) * shown
+    let sway = bloodshot.transform_axis_angle(v(0.0, 1.0, 0.0), 0.30 * std.f32.sin((now - PROSE) * 0.9) * (1.0 - seat))
+    stage.scene3d.instance(r.pilcrow, bloodshot.Transform3D.at(middle).compose(sway).compose(bloodshot.Transform3D {}.scaled(size, size, size)), metal(0.72))
+    let loud = during(now, PROSE + 4.2, PROSE + 5.0, PROSE + 7.0, PROSE + 7.7)
+    if loud > 0.0 { broadcast(r, middle.add(v(0.05, 0.0, 0.0)), 0.0, 0.45, 1.75, now, loud, mut stage) }
+    reader(r, now, mut view, mut stage)
+}
+
+priv fn reader(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let board = paged(now, 7.8)
+    if board <= 0.001 { return }
+    stage.scene3d.instance(r.page, bloodshot.Transform3D.at(on_stage(646.0, 262.0, SURFACE - 0.052 + 0.10 * board)), midnight(true))
+    let told = paged(now, 8.6)
+    say(mut view, mut stage, "poem.title", line_of(r.script, "poem.title"), 446.0, 86.0, 18.0, ROMAN, MIST, told)
+    let chapter = line_of(r.script, "poem.chapter")
+    say(mut view, mut stage, "poem.chapter", chapter, 884.0 - (r.wide.get(chapter) ?? 100.0) * 0.18, 86.0, 18.0, ITALIC, MIST, told)
+    for i in 0..r.poem.len() {
+        let w = r.poem[i]
+        let mark = voiced(w, now) * told
+        let y = line_y(w.line)
+        if mark > 0.03 {
+            let paper = midnight(true).albedo
+            let glow = bloodshot.Material3D { albedo: paper.mul(1.0 - mark).add(v(0.30, 0.095, 0.030).mul(mark)), roughness: 0.7 }
+            stage.scene3d.instance(r.mark, bloodshot.Transform3D.at(on_stage(w.x + w.wide * 0.5, y + 13.5, SURFACE + 0.094 + 0.008 * mark)).compose(bloodshot.Transform3D {}.scaled((w.wide + 7.0) / 100.0, 1.0, 1.0)), glow)
+        }
+        let read = from_to(now, w.from - 0.1, w.from + 0.1)
+        say(mut view, mut stage, "poem.$i", w.text, w.x, y, VERSE, ROMAN, WHITE, paged(now, 8.9 + 0.12 * w.line.to_f32()) * mix(0.55, 1.0, read))
+    }
+    // The player: where the voice is.
+    let out = paged(now, 9.2)
+    let played = ui.clamp01((now - READ_FROM) / (READ_TO - READ_FROM))
+    ball(r, on_stage(424.0, 424.0, SURFACE + 0.13), 0.062 * out, enamel(), 1.0, mut stage)
+    bar(r, 668.0, 424.0, 432.0 * out, slate(), mut stage)
+    bar(r, 452.0 + 216.0 * played, 424.0, 432.0 * out * played, metal(0.72), mut stage)
+    // What QCIC watches: one event for each line that was read.
+    for i in 0..LINES {
+        let done = line_end(r, i)
+        let t = now - done
+        if t <= 0.0 { continue }
+        let x = line_x(r, i)
+        let u = from_to(t, 0.0, 1.2)
+        let start = on_stage(x, line_y(i) + 13.0, SURFACE + 0.16)
+        let slot = on_stage(646.0 + 20.0 * (i.to_f32() - 2.0), 484.0, SURFACE + 0.08)
+        let at = start.mul(1.0 - u).add(slot.mul(u)).add(v(0.0, 0.0, 0.5 * 4.0 * u * (1.0 - u)))
+        ball(r, at, 0.040 * ease(t / 0.3) * paged(now, 8.0), enamel(), 1.0, mut stage)
+    }
+    centered(r, mut view, mut stage, "prosodio.watch", line_of(r.script, "prosodio.watch"), 646.0, 494.0, 20.0, ITALIC, MIST, during(now, line_end(r, 0) + 0.6, line_end(r, 0) + 1.4, PROSE + 32.9, PROSE + 33.6))
+}
+
+priv fn last_word(r: Journey, line: u64) -> u64 {
+    let found = 0u64
+    for i in 0..r.poem.len() { if r.poem[i].line == line { found = i } }
+    found
+}
+priv fn line_end(r: Journey, line: u64) -> f32 { r.poem[last_word(r, line)].to }
+priv fn line_x(r: Journey, line: u64) -> f32 { let w = r.poem[last_word(r, line)]; w.x + w.wide + 8.0 }
+
+// ---- 8. the eye ---------------------------------------------------------
+
+priv const NAMED: f32 = WIND + 13.4
+priv const RING_GOES: f32 = WIND + 19.0
+
+/// The sphere in the pupil: it closes twice, like an eye that blinks, and then it stays.
+priv fn awake(now: f32) -> f32 {
+    let t = now - WIND
+    1.0 - during(t, 8.2, 8.9, 9.5, 10.2) - during(t, 11.0, 11.7, 12.2, 12.9) + 0.35 * from_to(t, 20.5, 23.0)
+}
+
+/// The letters come back in their final form, and crumble. Then the ring does. The sphere stays.
+priv fn finale(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    if now < NAMED { return }
+    let places = [(0u64, -1.66f32), (1u64, -0.20f32), (2u64, 0.83f32), (1u64, 1.86f32)]
+    for i in 0..4u64 {
+        let (shape, x) = places[i]
+        let u = from_to(now, NAMED + 0.2 * i.to_f32(), NAMED + 1.4 + 0.2 * i.to_f32())
+        let worn = ui.clamp01((now - NAMED - 4.4 - 0.15 * i.to_f32()) / 1.6)
+        if u <= 0.01 || worn >= 1.0 { continue }
+        let size = 0.9 * u
+        let at = bloodshot.Transform3D.at(v((x * 1.02 - 0.05) * 0.9, FINAL_UP, mix(2.4, 0.95, u))).compose(bloodshot.Transform3D {}.scaled(size, size, 1.0))
+        let face = enamel()
+        let rim = metal(0.7)
+        crumble(r, mut face, worn)
+        crumble(r, mut rim, worn)
+        stage.scene3d.instance(nth(r.letters, shape), at, face)
+        stage.scene3d.instance(nth(r.letters, shape + 3), at, rim)
+    }
+    centered(r, mut view, mut stage, "end", line_of(r.script, "end"), 480.0, 372.0, 34.0, ITALIC, WHITE, during(now, WIND + 22.2, WIND + 23.4, LENGTH_S - 1.9, LENGTH_S - 0.8))
+}
+
 // ---- the words ----------------------------------------------------------
 
 /// The script's `- name: text` lines.
@@ -1340,7 +1496,7 @@ priv fn type_stroke(mut track: audio.sfx.Track, t: f32, pan: f32, force: f32, pi
     }
 }
 
-priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails { bloodshot.Error } {
+priv fn soundtrack(path: str, poem: [Word]) -> bloodshot.AudioClip needs { std.sys.Fs } fails { bloodshot.Error } {
     let track = audio.sfx.Track.new(at(LENGTH_S), 48000u32)
     // D, F, A, D: one note for each Latin word.
     let notes = [146.83f64, 174.61, 220.0, 293.66]
@@ -1390,6 +1546,21 @@ priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails 
     track.chime(at(CAST + 19.8), 77.78, 2000.0, 0.3, 0.3, 0.20)
     for f in [146.83f64, 293.66, 440.0, 587.33] { track.chime(at(CAST + 23.1), f, 2400.0, 0.2, 0.3, 0.13) }
     track.sweep(at(CAST + 25.8), 2800.0, 600.0, 160.0, 1.0, 0.3, 0.0, 0.07)
+    // prosodio: the pilcrow speaks. Under the poem, one low note for each line.
+    track.sweep(at(PROSE + 0.4), 3000.0, 160.0, 620.0, 1.0, 0.0, 0.3, 0.08)
+    for i in 0..3u64 { track.chime(at(PROSE + 4.4 + 1.1 * i.to_f32()), 196.0, 2200.0, 0.3, 0.3, 0.15) }
+    let verse = [146.83f64, 130.81, 116.54, 110.0, 73.42]
+    for i in 0..LINES {
+        for w in poem { if w.line == i { track.chime(at(w.from), verse[i], if i + 1 == LINES { 6000.0 } else { 3600.0 }, 0.5, 0.2, if i + 1 == LINES { 0.34 } else { 0.20 }); break } }
+        let end: f32 = 0.0
+        for w in poem { if w.line == i { end = w.to } }
+        track.chime(at(end + 0.1), 587.33, 1200.0, 0.2, 0.3, 0.06)
+    }
+    track.sweep(at(PROSE + 33.8), 2800.0, 600.0, 160.0, 1.0, 0.3, 0.0, 0.07)
+    // The eye: the letters return on the motto's four notes, and everything but the sphere crumbles.
+    for i in 0..4u64 { track.chime(at(NAMED + 0.6 + 0.2 * i.to_f32()), notes[i], 2600.0, 0.3, 0.0, 0.30) }
+    track.sweep(at(NAMED + 4.4), 4200.0, 2400.0, 260.0, 0.9, 0.0, 0.0, 0.07)
+    track.chime(at(WIND + 22.4), 73.42, 4200.0, 0.4, 0.0, 0.40)
     track.sweep(at(WIND), 5000.0, 160.0, 1100.0, 1.2, 0.0, 0.0, 0.11)
     for f in [73.42f64, 146.83, 220.0, 293.66] { track.chime(at(WIND + 5.6), f, 3600.0, 0.3, 0.0, 0.20) }
     bloodshot.write_wav_i16(path, track.master_clean(-22.0, -2.5))?
@@ -1448,7 +1619,10 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
     let copy = g.add(bloodshot.Mesh3D.slab(v(156.0 * near, 210.0 * near, 0.10), 0.03))
     let emblems = g.add(emblem(0))
     for i in 1..10u64 { let _ = g.add(emblem(i)) }
+    let pilcrow = g.add(solid(PILCROW, 1.0, 60.0, 0.16)?)
+    let mark = g.add(bloodshot.Mesh3D.slab(v(100.0 * near, 28.0 * near, 0.012), 0.005))
     let wide: Map<str, f32> = Map.new()
+    for name in ["poem.chapter", "prosodio.watch", "end"] { measure(mut wide, line_of(script, name), ITALIC) }
     for name in ["tailscale", "nats", "ted1k", "cast", "prosodio"] { measure(mut wide, line_of(script, name), ROMAN) }
     for name in ["cast.tab.1", "cast.tab.2", "cast.host1", "cast.host2", "cast.host3"] { measure(mut wide, line_of(script, name), ROMAN) }
     for name in ["cast.diverged", "cast.converged"] { measure(mut wide, line_of(script, name), ITALIC) }
@@ -1458,11 +1632,12 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
     measure(mut wide, line_of(script, "ted1k.watch"), ITALIC)
     let dust = g.image(DUST, DUST, dust_pixels())?
     let seq = bloodshot.Seq.new()
-    for (start, name) in [(0.0f32, "Motto"), (SHRINK, "Tailscale"), (31.0f32, "NATS"), (TED, "ted1k"), (CAST, "Scrobblecast"), (WIND, "Winding")] {
+    for (start, name) in [(0.0f32, "Motto"), (SHRINK, "Tailscale"), (31.0f32, "NATS"), (TED, "ted1k"), (CAST, "Scrobblecast"), (PROSE, "prosodio"), (WIND, "Winding"), (WIND + 8.0, "The eye")] {
         seq.seek(at(start))
         let _ = seq.beat(name)
     }
     seq.seek(at(LENGTH_S))
+    let spoken = read_aloud(script)
     bloodshot.Scene<Journey> {
         title: "QCIC, the journey", duration_ns: at(LENGTH_S), tl: seq.compile_timeline()?, geometry: move g, fonts: fonts()
         spec: bloodshot.CanvasSpec { trace_detail: 2u32, ..bloodshot.CanvasSpec.hd1080p60() }
@@ -1471,11 +1646,12 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
             latin: line_up(script, "latin", 4, LATIN, ITALIC)
             base: bloodshot.centered_baseline_y(0.0, MOTTO * 16.0 / 13.0, MOTTO, ROMAN)
             source: bloodshot.exact_advance(line_of(script, "latin.source"), 24.0, ROMAN)
+            poem: read_aloud(script)
             digest: bloodshot.exact_advance(DIGEST, 17.0, CAPTION)
             captions: line_up(script, "caption", 4, CC, CAPTION, true)
-            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, cast, front, page, cover, book, bar, copy, emblems, wide, script: move script
+            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, cast, front, page, cover, book, bar, copy, emblems, pilcrow, mark, wide, script: move script
         }
-        auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path)?] } else { [] }
+        auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path, spoken)?] } else { [] }
     }
 }
 

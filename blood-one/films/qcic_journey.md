@@ -108,7 +108,9 @@ and trails behind it. What QCIC watches: reading events. Each one leaves the pil
 a clear shell that grows and fades, like a broadcast, and not as strings.
 
 - prosodio: prosodio
-- prosodio.1: Where I read.
+- prosodio.1: Where I read,
+- prosodio.2: and where I listen.
+- prosodio.watch: reading events
 - poem.title: La Légende des siècles
 - poem.chapter: La Conscience
 - poem.1: On fit donc une fosse, et Caïn dit : « C’est bien ! »
