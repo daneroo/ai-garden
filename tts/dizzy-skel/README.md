@@ -62,8 +62,8 @@ through the turbine hall" at 00:26:32 — within a few seconds.
 The full-book VTT is in `data/vtt/`. Generated with whisper-cli (~10 min):
 
 ```bash
-cd bun-one/apps/whisper
-bun run whisper.ts -i "/Volumes/Space/Reading/audiobooks/Iain M. Banks - Culture Novels/Iain M. Banks - Culture 03 - Use Of Weapons/Iain M. Banks - Culture 03 - Use Of Weapons.m4b" -m tiny.en
+cd ~/Code/iMetrical/prosodio/apps/transcribe
+bun run transcribe.ts -i "/Volumes/Space/Reading/audiobooks/Iain M. Banks - Culture Novels/Iain M. Banks - Culture 03 - Use Of Weapons/Iain M. Banks - Culture 03 - Use Of Weapons.m4b" -m tiny.en
 ```
 
 ## Expanded Workflow Example
@@ -73,8 +73,8 @@ Using Use of Weapons, Chapter One (has all three voices).
 ### 1. Transcribe the entire audiobook (done elsewhere, once)
 
 ```bash
-cd bun-one/apps/whisper
-bun run whisper.ts -i ".../Iain M. Banks - Culture 03 - Use Of Weapons.m4b" -m tiny.en
+cd ~/Code/iMetrical/prosodio/apps/transcribe
+bun run transcribe.ts -i ".../Iain M. Banks - Culture 03 - Use Of Weapons.m4b" -m tiny.en
 ```
 
 Result: `data/vtt/Iain M. Banks - Culture 03 - Use Of Weapons.vtt`
@@ -254,6 +254,3 @@ models performs equally well when quantized.
 - [mlx-audio Qwen3-TTS docs](https://github.com/Blaizzy/mlx-audio/blob/main/mlx_audio/tts/models/qwen3_tts/README.md)
 - [../qwen3-tts](../qwen3-tts/) — earlier experiments with voice cloning and
   custom voices
-- [chapter-marks-match/validate-chapters.ts](../../chapter-marks-match/validate-chapters.ts)
-  — aligns epub chapter titles to spoken audio via VTT timecodes; similar
-  pattern for locating dialogue passages

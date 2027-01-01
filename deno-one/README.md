@@ -5,6 +5,8 @@ A Deno workspace with shared packages and multiple apps.
 ## TODO
 
 - [ ] Create a bun clone of this workspace
+- [ ] `apps/web` shows no transcripts: `VTT_DIR` points to `whisper-bench`, now
+      deleted. Transcripts are in prosodio, `data/transcribe/output` (may move)
 
 ## Directory Structure
 
