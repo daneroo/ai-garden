@@ -1,14 +1,14 @@
 /// QCIC, the journey: from a single W to a single rust sphere.
 /// Every word on screen comes from qcic_journey.md, read when the film starts.
 /// Text sits in stage points (960 x 540); the 3D world is 3.15 units tall, so 1 unit is 171.4 points.
-/// Built scene by scene. So far: the motto, Tailscale, NATS and the winding.
-/// Still to come, before the winding: the visits to the three apps, then the end.
+/// The motto, Tailscale, NATS, visits to ted1k, Scrobblecast and prosodio, the winding, the eye.
+/// The reader's highlight follows a recorded voice: see VOICE.
 namespace bloodshot.qcic_journey
 
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 
 priv const TAU: f32 = 6.2831853
-priv const LENGTH_S: f32 = 160.5
+priv const LENGTH_S: f32 = 152.3
 /// Stage points in one unit of the 3D world, on the plane of the text.
 priv const UNIT: f32 = 171.42857
 priv const EDGE: f32 = 0.02
@@ -376,8 +376,11 @@ pub struct Journey {
     priv emblems: bloodshot.MeshId
     priv pilcrow: bloodshot.MeshId
     priv arcs: bloodshot.MeshId
-    priv mark: bloodshot.MeshId
+    /// One highlight for each word of the poem.
+    priv marks: bloodshot.MeshId
     priv poem: Vec<Word>
+    /// How far into the recording the voice picks up.
+    priv skipped: f32
     /// Width of a fingerprint.
     priv digest: f32
     /// Width of each centered text, at 100 points.
@@ -406,7 +409,7 @@ impl bloodshot.Painter for Journey {
             note(r, mut view, mut stage, "nats", now, 34.0, 45.4)
             note(r, mut view, mut stage, "ted1k", now, TED + 4.0, TED + 18.2)
             note(r, mut view, mut stage, "cast", now, CAST + 4.0, CAST + 25.9)
-            note(r, mut view, mut stage, "prosodio", now, PROSE + 4.0, PROSE + 33.9)
+            note(r, mut view, mut stage, "prosodio", now, PROSE + 4.0, PROSE + STAYS + 0.3)
         }
     }
 }
@@ -650,7 +653,7 @@ priv fn dots(r: Journey, now: f32, mut stage: bloodshot.Stage) {
 priv const BURST: f32 = 36.0
 priv const NATS_HOME: bloodshot.V3 = bloodshot.V3 { x: 0.0, y: 0.0, z: 0.62 }
 /// The winding starts here, after the visits.
-priv const WIND: f32 = 132.5
+priv const WIND: f32 = 124.3
 /// Size and height of the ring at the end.
 priv const FINAL: f32 = 0.88
 priv const FINAL_UP: f32 = 0.10
@@ -672,7 +675,7 @@ priv fn whole_pose(now: f32) -> bloodshot.Transform3D {
 @derive(Copy)
 priv struct Visit { priv start: f32, priv app: u64, priv stay: f32 }
 priv fn visit(now: f32) -> Visit {
-    if now < CAST - 0.2 { Visit { start: TED, app: 0, stay: 17.9 } } else if now < PROSE - 0.2 { Visit { start: CAST, app: 5, stay: 25.6 } } else { Visit { start: PROSE, app: 2, stay: 33.6 } }
+    if now < CAST - 0.2 { Visit { start: TED, app: 0, stay: 17.9 } } else if now < PROSE - 0.2 { Visit { start: CAST, app: 5, stay: 25.6 } } else { Visit { start: PROSE, app: 2, stay: STAYS } }
 }
 /// How close we are to the app.
 priv fn near(now: f32) -> f32 { let q = visit(now); during(now, q.start + 0.6, q.start + 3.2, q.start + q.stay + 0.5, q.start + q.stay + 2.9) }
@@ -1301,43 +1304,88 @@ priv fn wave(ring: u64, thick: f32) -> bloodshot.Mesh3D {
 priv struct Word { priv text: str, priv line: u64, priv x: f32, priv wide: f32, priv from: f32, priv to: f32 }
 priv const LINES: u64 = 5
 priv const VERSE: f32 = 21.0
-priv const READ_FROM: f32 = PROSE + 10.0
-priv const READ_TO: f32 = PROSE + 31.0
+/// How long prosodio's screen stays.
+priv const STAYS: f32 = 25.4
+/// The book opens where we left off: the lines before this one were read already.
+priv const RESUMES: u64 = 2
+/// When the voice is heard. Its word times come from voice/align.ts.
+priv const READ_FROM: f32 = PROSE + 11.0
+priv const VOICE: str = "../../films/voice/martin-dupont"
+/// A breath before the first word.
+priv const BREATH: f32 = 0.25
 priv fn line_y(line: u64) -> f32 { 146.0 + 46.0 * line.to_f32() }
 
-/// Splits the poem into words. Long words take longer, a line's end is a breath, and the last line is slow.
-priv fn read_aloud(script: Map<str, str>) -> Vec<Word> needs { bloodshot.TextHost } {
+/// Splits the poem into words, each with its times in the recording.
+priv fn read_aloud(script: Map<str, str>, times: Map<str, str>) -> Vec<Word> needs { bloodshot.TextHost } fails { bloodshot.Error } {
     let words: Vec<Word> = []
-    let t: f32 = 0.0
     for line in 0..LINES {
-        let text = line_of(script, "poem.${line + 1}")
         let before = ""
-        for part in text.split(" ") {
+        for part in line_of(script, "poem.${line + 1}").split(" ") {
             let x = 412.0 + (if before.len() > 0 { bloodshot.exact_advance(before, VERSE, ROMAN) } else { 0.0 })
-            let wide = bloodshot.exact_advance(part, VERSE, ROMAN)
-            let long = (0.9 + 0.022 * wide) * (if line + 1 == LINES { 1.5 } else { 1.0 })
-            words.push(Word { text: part.clone(), line, x, wide, from: t, to: t + long })
-            t += long
+            let (from, to) = spoken_at(times, words.len() + 1)?
+            words.push(Word { text: part.clone(), line, x, wide: bloodshot.exact_advance(part, VERSE, ROMAN), from, to })
             before = "$before$part "
         }
-        t += 2.0
     }
-    let k = (READ_TO - READ_FROM) / t
+    words
+}
+
+/// From times in the recording to times in the film. Lines read already are in the past.
+priv fn in_film(words: [Word], skipped: f32) -> Vec<Word> {
     let out: Vec<Word> = []
-    for w in words { out.push(Word { text: w.text.clone(), line: w.line, x: w.x, wide: w.wide, from: READ_FROM + w.from * k, to: READ_FROM + w.to * k }) }
+    for w in words {
+        let start = if w.line < RESUMES { 0.0 } else { READ_FROM - skipped }
+        out.push(Word { text: w.text.clone(), line: w.line, x: w.x, wide: w.wide, from: start + w.from, to: start + w.to })
+    }
     out
 }
 
-/// The voice's mark on a word: strong while it is read, and then it trails off.
-priv fn voiced(w: Word, now: f32) -> f32 { from_to(now, w.from - 0.10, w.from + 0.08) * (if now > w.to { std.f32.exp((w.to - now) * 2.6) } else { 1.0 }) }
+/// Where in the recording the voice picks up.
+priv fn resumes_at(words: [Word]) -> f32 {
+    for w in words { if w.line == RESUMES { return w.from - BREATH } }
+    0.0
+}
 
-priv fn paged(now: f32, from: f32) -> f32 { during(now, PROSE + from, PROSE + from + 0.7, PROSE + 32.9, PROSE + 33.6) }
+priv fn spoken_at(times: Map<str, str>, word: u64) -> (f32, f32) fails { bloodshot.Error } {
+    try {
+        let pair = line_of(times, "$word").split_once(" ")?
+        (std.num.parse_f64(pair.before)?.to_f32(), std.num.parse_f64(pair.after)?.to_f32())
+    } catch { _e => fail bloodshot.err(.InvalidInput, "the voice has no time for word $word of the poem") }
+}
+
+/// How long a word's highlight takes to fade: prosodio's trail persistence.
+priv const TRAIL: f32 = 2.0
+/// The voice's mark on a word, as in prosodio: full while it is read, then an ease-out fade.
+priv fn voiced(w: Word, now: f32) -> f32 {
+    let left = 1.0 - ui.clamp01((now - w.to) / TRAIL)
+    from_to(now, w.from - 0.05, w.from + 0.05) * left * std.f32.sqrt(left) * mix(0.84, 1.0, left)
+}
+
+/// A highlight for a word this wide. Shape from prosodio, in fractions of the height: padding 0.14, corners 0.19.
+priv const MARK_TALL: f32 = 28.0
+priv fn pill(wide: f32, near: f32) -> bloodshot.Mesh3D {
+    let round = 0.19 * MARK_TALL
+    let (x, y) = (wide * 0.5 + 0.14 * MARK_TALL - round, MARK_TALL * 0.5 - round)
+    let m = bloodshot.Mesh3D {}
+    let n = v(0.0, 0.0, 1.0)
+    m.vertex(v(0.0, 0.0, 0.0), n, 0.0, 0.0)
+    for (corner, sx, sy) in [(0u32, 1.0f32, 1.0f32), (1u32, -1.0f32, 1.0f32), (2u32, -1.0f32, -1.0f32), (3u32, 1.0f32, -1.0f32)] {
+        for step in 0..7u32 {
+            let a = TAU * 0.25 * (corner.to_f32() + step.to_f32() / 6.0)
+            m.vertex(v(sx * x + round * std.f32.cos(a), sy * y + round * std.f32.sin(a), 0.0).mul(near), n, 0.0, 0.0)
+        }
+    }
+    for i in 0..28u64 { m.triangle(0, 1 + i, 1 + (i + 1) % 28) }
+    m
+}
+
+priv fn paged(now: f32, from: f32) -> f32 { during(now, PROSE + from, PROSE + from + 0.7, PROSE + STAYS - 0.7, PROSE + STAYS) }
 
 priv fn prosodio(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
     let shown = opened(now)
     if shown <= 0.01 || visit(now).app != 2 { return }
     // The pilcrow speaks. Then it takes its place at the top of the page.
-    let seat = during(now, PROSE + 7.6, PROSE + 8.9, PROSE + 32.9, PROSE + 34.0)
+    let seat = during(now, PROSE + 7.6, PROSE + 8.9, PROSE + STAYS - 0.7, PROSE + STAYS + 0.4)
     let loud = during(now, PROSE + 4.4, PROSE + 5.2, PROSE + 7.0, PROSE + 7.7)
     let middle = CLOSE.add(v(-0.42, 0.0, 0.0)).mul(1.0 - seat).add(on_stage(421.0, 99.0, SURFACE + 0.13).mul(seat))
     let size = mix(1.25, 0.15, seat) * shown
@@ -1365,33 +1413,34 @@ priv fn reader(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mu
         let w = r.poem[i]
         let mark = voiced(w, now) * told
         let y = line_y(w.line)
-        if mark > 0.03 {
-            let paper = midnight(true).albedo
-            let glow = bloodshot.Material3D { albedo: paper.mul(1.0 - mark).add(v(0.30, 0.095, 0.030).mul(mark)), roughness: 0.7 }
-            stage.scene3d.instance(r.mark, bloodshot.Transform3D.at(on_stage(w.x + w.wide * 0.5, y + 13.5, SURFACE + 0.094 + 0.008 * mark)).compose(bloodshot.Transform3D {}.scaled((w.wide + 7.0) / 100.0, 1.0, 1.0)), glow)
+        if mark > 0.004 {
+            // At the end of its fade the mark is the page's own blue, so it leaves no edge.
+            let page = midnight(true)
+            let glow = bloodshot.Material3D { albedo: page.albedo.mul(1.0 - mark).add(v(0.30, 0.095, 0.030).mul(mark)), roughness: mix(page.roughness, 0.7, mark), clearcoat: page.clearcoat * (1.0 - mark), ..page }
+            stage.scene3d.instance(nth(r.marks, i), bloodshot.Transform3D.at(on_stage(w.x + w.wide * 0.5, y + 13.5, SURFACE + 0.100 + 0.008 * mark)), glow)
         }
         let read = from_to(now, w.from - 0.1, w.from + 0.1)
         say(mut view, mut stage, "poem.$i", w.text, w.x, y, VERSE, ROMAN, WHITE, paged(now, 8.9 + 0.12 * w.line.to_f32()) * mix(0.55, 1.0, read))
     }
     // The player: where the voice is.
     let out = paged(now, 9.2)
-    let played = ui.clamp01((now - READ_FROM) / (READ_TO - READ_FROM))
+    let played = ui.clamp01((r.skipped + std.f32.max(now - READ_FROM, 0.0)) / (r.skipped + line_end(r, LINES - 1) - READ_FROM))
     ball(r, on_stage(424.0, 424.0, SURFACE + 0.13), 0.062 * out, enamel(), 1.0, mut stage)
     bar(r, 668.0, 424.0, 432.0 * out, slate(), mut stage)
     bar(r, 452.0 + 216.0 * played, 424.0, 432.0 * out * played, metal(0.72), mut stage)
     // What QCIC watches: one event for each line that was read.
-    for i in 0..LINES {
+    for i in RESUMES..LINES {
         let done = line_end(r, i)
         let t = now - done
         if t <= 0.0 { continue }
         let x = line_x(r, i)
         let u = from_to(t, 0.0, 1.2)
         let start = on_stage(x, line_y(i) + 13.0, SURFACE + 0.16)
-        let slot = on_stage(646.0 + 20.0 * (i.to_f32() - 2.0), 484.0, SURFACE + 0.08)
+        let slot = on_stage(646.0 + 20.0 * (i.to_f32() - 3.0), 484.0, SURFACE + 0.08)
         let at = start.mul(1.0 - u).add(slot.mul(u)).add(v(0.0, 0.0, 0.5 * 4.0 * u * (1.0 - u)))
         ball(r, at, 0.040 * ease(t / 0.3) * paged(now, 8.0), enamel(), 1.0, mut stage)
     }
-    centered(r, mut view, mut stage, "prosodio.watch", line_of(r.script, "prosodio.watch"), 646.0, 494.0, 20.0, ITALIC, MIST, during(now, line_end(r, 0) + 0.6, line_end(r, 0) + 1.4, PROSE + 32.9, PROSE + 33.6))
+    centered(r, mut view, mut stage, "prosodio.watch", line_of(r.script, "prosodio.watch"), 646.0, 494.0, 20.0, ITALIC, MIST, during(now, line_end(r, RESUMES) + 0.6, line_end(r, RESUMES) + 1.4, PROSE + STAYS - 0.7, PROSE + STAYS))
 }
 
 priv fn last_word(r: Journey, line: u64) -> u64 {
@@ -1479,43 +1528,11 @@ priv fn measure(mut wide: Map<str, f32>, text: str, face: u8) needs { bloodshot.
 
 priv fn at(s: f32) -> u64 { bloodshot.ms((s * 1000.0).to_u64()) }
 
-/// One sound in a stroke: a ringing tone that dies away, or a burst of noise if `pitch` is 0.
-priv fn burst(mut track: audio.sfx.Track, start_s: f32, pitch: f32, die_ms: f32, pan: f32, gain: f32) {
-    let rate: f32 = 48000.0
-    let first = (start_s * rate).to_u64()
-    let count = (die_ms * 0.001 * 7.0 * rate).to_u64()
-    let before: f32 = 0.0
-    for n in 0..count {
-        let t = n.to_f32() / rate
-        let noise = track.white_noise().to_f32()
-        // Noise without its low end is a click; with it, a thud.
-        let wave = if pitch > 0.0 { std.f32.sin(TAU * pitch * t) } else { 0.6 * (noise - before) }
-        before = noise
-        let level = gain * wave * std.f32.exp(0.0 - t * 1000.0 / die_ms) * std.f32.min(1.0, n.to_f32() / 12.0)
-        let at = (first + n) * 2
-        if at + 1 >= track.samples.len() { return }
-        track.samples[at] += level * (0.5 - 0.5 * pan)
-        track.samples[at + 1] += level * (0.5 + 0.5 * pan)
-    }
-}
-
-/// A typewriter stroke: the key goes down, the type slams on the roller, the type bar drops
-/// back, and the carriage clicks on by one tooth. A solid office machine, not a portable.
-priv fn type_stroke(mut track: audio.sfx.Track, t: f32, pan: f32, force: f32, pitch: f32) {
-    burst(mut track, t - 0.034, 0.0, 1.6, pan, 0.22 * force)
-    burst(mut track, t - 0.034, 1250.0 * pitch, 5.0, pan, 0.10 * force)
-    burst(mut track, t, 0.0, 4.9, pan, 1.10 * force)
-    burst(mut track, t, 165.0 * pitch, 26.0, pan, 0.77 * force)
-    burst(mut track, t, 430.0 * pitch, 17.0, pan, 0.49 * force)
-    burst(mut track, t, 1130.0 * pitch, 13.0, pan, 0.42 * force)
-    burst(mut track, t, 2670.0 * pitch, 10.0, pan, 0.27 * force)
-    burst(mut track, t, 4310.0 * pitch, 6.0, pan, 0.15 * force)
-    burst(mut track, t + 0.041, 290.0 * pitch, 12.0, pan, 0.18 * force)
-    for tooth in 0..2u64 {
-        let later = t + 0.058 + 0.013 * tooth.to_f32()
-        burst(mut track, later, 0.0, 1.2, pan, 0.26 * force)
-        burst(mut track, later, 3400.0, 4.0, pan, 0.12 * force)
-    }
+/// The typewriter: each letter has its own key, so both C's sound the same.
+/// "Que" is the lighter stroke, "chick" the one that hits home. The type hits the paper 10 ms in.
+priv fn typed(i: u64) -> bloodshot.AudioClip {
+    let key = if i == 0 { "q" } else if i == 2 { "i" } else { "c" }
+    bloodshot.AudioClip { id: bloodshot.ClipId { raw: 2u32 + i.to_u32() }, path: "../../films/sounds/olivetti-$key.wav", start_ns: at(strike(i) - 0.010), gain_db: -1.5 }
 }
 
 priv fn soundtrack(path: str, poem: [Word]) -> bloodshot.AudioClip needs { std.sys.Fs } fails { bloodshot.Error } {
@@ -1524,12 +1541,6 @@ priv fn soundtrack(path: str, poem: [Word]) -> bloodshot.AudioClip needs { std.s
     let notes = [146.83f64, 174.61, 220.0, 293.66]
     track.chime(at(0.6), 73.42, 2600.0, 0.3, 0.0, 0.34)
     for i in 0..4u64 { track.chime(at(takeover(i) + 0.3), notes[i], 1600.0, 0.3, 0.0, 0.24) }
-    for i in 0..4u64 {
-        // "Que" is the lighter stroke, "chick" the one that hits home.
-        let pan = (i.to_f32() - 1.5) * 0.3
-        if i % 2 == 0 { type_stroke(mut track, strike(i), pan, 0.30, 1.14) }
-        else { type_stroke(mut track, strike(i), pan, 0.95, 0.94) }
-    }
     // The surface shrinks to a ball, and nine dots appear.
     track.sweep(at(SHRINK), 4200.0, 700.0, 130.0, 1.0, 0.0, 0.3, 0.10)
     track.chime(at(25.0), 146.83, 2200.0, 0.3, 0.3, 0.20)
@@ -1572,13 +1583,13 @@ priv fn soundtrack(path: str, poem: [Word]) -> bloodshot.AudioClip needs { std.s
     track.sweep(at(PROSE + 0.4), 3000.0, 160.0, 620.0, 1.0, 0.0, 0.3, 0.08)
     for i in 0..3u64 { track.chime(at(PROSE + 4.4 + 1.1 * i.to_f32()), 196.0, 2200.0, 0.3, 0.3, 0.15) }
     let verse = [146.83f64, 130.81, 116.54, 110.0, 73.42]
-    for i in 0..LINES {
+    for i in RESUMES..LINES {
         for w in poem { if w.line == i { track.chime(at(w.from), verse[i], if i + 1 == LINES { 6000.0 } else { 3600.0 }, 0.5, 0.2, if i + 1 == LINES { 0.34 } else { 0.20 }); break } }
         let end: f32 = 0.0
         for w in poem { if w.line == i { end = w.to } }
         track.chime(at(end + 0.1), 587.33, 1200.0, 0.2, 0.3, 0.06)
     }
-    track.sweep(at(PROSE + 33.8), 2800.0, 600.0, 160.0, 1.0, 0.3, 0.0, 0.07)
+    track.sweep(at(PROSE + STAYS + 0.2), 2800.0, 600.0, 160.0, 1.0, 0.3, 0.0, 0.07)
     // The eye: the letters return on the motto's four notes, and everything but the sphere crumbles.
     for i in 0..4u64 { track.chime(at(NAMED + 0.6 + 0.2 * i.to_f32()), notes[i], 2600.0, 0.3, 0.0, 0.30) }
     track.sweep(at(NAMED + 4.4), 4200.0, 2400.0, 260.0, 0.9, 0.0, 0.0, 0.07)
@@ -1587,6 +1598,27 @@ priv fn soundtrack(path: str, poem: [Word]) -> bloodshot.AudioClip needs { std.s
     for f in [73.42f64, 146.83, 220.0, 293.66] { track.chime(at(WIND + 5.6), f, 3600.0, 0.3, 0.0, 0.20) }
     bloodshot.write_wav_i16(path, track.master_clean(-22.0, -2.5))?
     bloodshot.AudioClip.single(path)
+}
+
+/// Everything the film plays: the music, the voice and the typewriter.
+priv fn all_sounds(music: bloodshot.AudioClip, ends: f32, skipped: f32) -> Vec<bloodshot.AudioClip> {
+    let clips = [
+        bloodshot.AudioClip { gain_keys: under_voice(ends), ..music.clone() }
+        bloodshot.AudioClip { id: bloodshot.ClipId { raw: 1u32 }, path: "$VOICE.wav", start_ns: at(READ_FROM), src_in_ns: at(skipped), fade_in_ns: at(0.05) }
+    ]
+    for i in 0..4u64 { clips.push(typed(i)) }
+    clips
+}
+
+/// The music steps back while the poem is read.
+priv fn under_voice(ends: f32) -> Vec<bloodshot.GainKey> {
+    let quiet: f32 = -5.0
+    [
+        bloodshot.GainKey { at_ns: at(READ_FROM - 0.6), gain_db: 0.0 }
+        bloodshot.GainKey { at_ns: at(READ_FROM), gain_db: quiet }
+        bloodshot.GainKey { at_ns: at(ends), gain_db: quiet }
+        bloodshot.GainKey { at_ns: at(ends + 1.5), gain_db: 0.0 }
+    ]
 }
 
 // ---- assembly -----------------------------------------------------------
@@ -1644,7 +1676,6 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
     let pilcrow = g.add(solid(PILCROW, 1.0, 60.0, 0.16)?)
     let arcs = g.add(wave(0, 3.6))
     for i in 1..3u64 { let _ = g.add(wave(i, 3.6)) }
-    let mark = g.add(bloodshot.Mesh3D.slab(v(100.0 * near, 28.0 * near, 0.012), 0.005))
     let wide: Map<str, f32> = Map.new()
     for name in ["poem.chapter", "prosodio.watch", "end"] { measure(mut wide, line_of(script, name), ITALIC) }
     for name in ["tailscale", "nats", "ted1k", "cast", "prosodio"] { measure(mut wide, line_of(script, name), ROMAN) }
@@ -1661,7 +1692,11 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
         let _ = seq.beat(name)
     }
     seq.seek(at(LENGTH_S))
-    let spoken = read_aloud(script)
+    let recorded = read_aloud(script, read_script("$VOICE.md")?)?
+    let skipped = resumes_at(recorded)
+    let spoken = in_film(recorded, skipped)
+    let marks = g.add(pill(spoken[0].wide, near))
+    for i in 1..spoken.len() { let _ = g.add(pill(spoken[i].wide, near)) }
     bloodshot.Scene<Journey> {
         title: "QCIC, the journey", duration_ns: at(LENGTH_S), tl: seq.compile_timeline()?, geometry: move g, fonts: fonts()
         spec: bloodshot.CanvasSpec { trace_detail: 2u32, ..bloodshot.CanvasSpec.hd1080p60() }
@@ -1670,12 +1705,12 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
             latin: line_up(script, "latin", 4, LATIN, ITALIC)
             base: bloodshot.centered_baseline_y(0.0, MOTTO * 16.0 / 13.0, MOTTO, ROMAN)
             source: bloodshot.exact_advance(line_of(script, "latin.source"), 24.0, ROMAN)
-            poem: read_aloud(script)
+            poem: spoken.clone(), skipped
             digest: bloodshot.exact_advance(DIGEST, 17.0, CAPTION)
             captions: line_up(script, "caption", 4, CC, CAPTION, true)
-            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, cast, front, page, cover, book, bar, copy, emblems, pilcrow, arcs, mark, wide, script: move script
+            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, cast, front, page, cover, book, bar, copy, emblems, pilcrow, arcs, marks, wide, script: move script
         }
-        auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path, spoken)?] } else { [] }
+        auto_glide: true, audio: if wav is .Some(path) { all_sounds(soundtrack(path, spoken)?, spoken[spoken.len() - 1].to, skipped) } else { [] }
     }
 }
 

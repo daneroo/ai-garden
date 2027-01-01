@@ -21,10 +21,9 @@ A [Blood](https://github.com/anomalyco/blood) workspace, for trying the language
 - [ ] QCIC ring: letters woven through it, starfield, scrollwork
 - [ ] QCIC icon: the wide-band ring at Earth's tilt (`half_width=0.15 edge=0.034
       view=23.44`) for 64 px and up. 32 px is a stretch: needs a flat version
-- [ ] QCIC, the journey (the explainer, second version): watch it, tweak, render in HD
+- [x] QCIC, the journey (the explainer, second version), in Full HD
       (see [Explainer](#explainer))
-- [ ] Journey sound: a real typewriter sample for the que-chick, and a real voice for
-      *La Conscience* (a narrator, or ElevenLabs). Time the highlight to the voice
+- [ ] Put the journey on YouTube
 - [ ] iMetrical / ted1k mark: flat SVG of the two waves and the dot, low-res too
 - [ ] One shared theme for QCIC, Scrobblecast and prosodio. Agree on one short list
       of color names first, then move one site at a time
@@ -112,7 +111,7 @@ Then delete `blood-one/`.
 
 ## Explainer
 
-There are two. `films/qcic_journey.md` and `.blood` are the current one, 2:40 long.
+There are two. `films/qcic_journey.md` and `.blood` are the current one, 2:32 long.
 `films/qcic_story.md` and `.blood` are the first draft, 77 seconds. Each film reads its
 words from its own script. Both render the same way: put the film's name in place of
 `qcic_story` here.
@@ -130,6 +129,22 @@ BLOODSHOT_SPP=16 ./target/qcic_story --render target/qcic-story.mp4 --size 960x5
 - It runs on a Mac only: the draft uses the system's Avenir Next, Georgia and Menlo,
   the journey uses Menlo and `films/fonts/` (EB Garamond, SIL Open Font License)
 - The letters Q, C and I are outlines from EB Garamond (SIL Open Font License)
+- Full HD takes about 2 hours on a Mac mini M2 Pro. Render it in parts
+  (`--from 40s --to 80s --no-audio`) and join them with ffmpeg
+
+The journey's sound:
+
+- Typewriter: `films/sounds/`, an Olivetti Lettera 22 (CC0)
+- Voice: the `VOICE` constant picks one from `films/voice/`: `martin-dupont`
+  (ElevenReader, in the film), `tragedien` or `conteur` (Qwen3-TTS)
+- `voice/align.ts` times each word of a known text in a recording, with `whisper-cli`
+  and its `ggml-small.bin` model. It writes the film's word times and VTT files
+- The whole poem, as a book with its recording and VTTs, is in `assets/`
+
+```bash
+bun voice/align.ts <recording> <text.txt> <model dir> films/voice/<name>
+```
+
 - Not in it yet: checksums of archives, the "unverifiable" gray state
 
 Rules from QCIC's own glossary:

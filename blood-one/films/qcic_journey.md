@@ -113,8 +113,8 @@ a clear shell that grows and fades, like a broadcast, and not as strings.
 - prosodio.watch: reading events
 - poem.title: La Légende des siècles
 - poem.chapter: La Conscience
-- poem.1: On fit donc une fosse, et Caïn dit : « C’est bien ! »
-- poem.2: Puis il descendit seul sous cette voûte sombre ;
+- poem.1: On fit donc une fosse, et Caïn dit : « C’est bien ! »
+- poem.2: Puis il descendit seul sous cette voûte sombre ;
 - poem.3: Quand il se fut assis sur sa chaise dans l’ombre
 - poem.4: Et qu’on eut sur son front fermé le souterrain,
 - poem.5: L’œil était dans la tombe et regardait Caïn.
