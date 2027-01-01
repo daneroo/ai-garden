@@ -11,5 +11,7 @@ Old experiments:
 - [x] The other old folders at the top: 16 deleted, 5 kept
   - `langchain-js-local-ollama/` (the published slides), `logo-ai/`,
     `smart-band/`, `tts/`, `ux-vm/`
-- [ ] The exemplar monorepos (`bun-one/`, `deno-one/`, `experiments/elixir_one/`):
-      what to do with them?
+- [x] The exemplar monorepos: keep all four as starting points, and update one
+      only when it's needed
+  - `bun-one/`, `deno-one/` (will likely go, Deno is fading), `uv-one/`,
+    `experiments/elixir_one/`
