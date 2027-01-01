@@ -1,0 +1,683 @@
+/// QCIC, explained. Seven scenes of eleven seconds, one for each ribbon of the ring:
+/// the motto, Tailscale, NATS, ted1k, Scrobblecast, prosodio, the eye.
+/// Every word on screen comes from qcic_story.md, read when the film starts.
+/// Text sits in stage points (960 x 540); the 3D world is 3.15 units tall.
+namespace bloodshot.qcic_story
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv const TAU: f32 = 6.2831853
+priv const SCENES: u64 = 7
+priv const SCENE_S: f32 = 11.0
+priv const RIBBONS: u64 = 7
+/// The ring's shape, as in qcic_ring.blood.
+priv const TUBE: f32 = 0.4472136
+priv const OUTER: f32 = 1.443
+priv const FIT: f32 = 0.9970944
+priv const HALF_WIDTH: f32 = 0.104
+priv const EDGE: f32 = 0.02
+priv const EARTH_TILT: f32 = 23.44
+/// The ribbons grow over this many baked lengths.
+priv const GROWTH: u64 = 72
+priv const BEADS: u64 = 20
+/// Where the subject sits while text holds the left of the frame.
+priv const ASIDE: f32 = 1.15
+
+/// The ring at the end, a little smaller and higher, with room for a line below.
+priv const FINAL: f32 = 0.88
+priv const FINAL_UP: f32 = 0.10
+
+priv const SANS: u8 = 16u8
+priv const SANS_BOLD: u8 = 17u8
+priv const SERIF: u8 = 18u8
+priv const MONO: u8 = 19u8
+priv const GEORGIA: str = "/System/Library/Fonts/Supplemental/Georgia Italic.ttf"
+
+priv const WHITE: ui.Color = ui.Color.srgb(236u8, 240u8, 248u8, 1.0)
+priv const MIST: ui.Color = ui.Color.srgb(160u8, 174u8, 204u8, 1.0)
+priv const RUST: ui.Color = ui.Color.srgb(226u8, 112u8, 58u8, 1.0)
+
+// ---- time ---------------------------------------------------------------
+
+priv fn ease(x: f32) -> f32 { let c = ui.clamp01(x); c * c * c * (c * (c * 6.0 - 15.0) + 10.0) }
+/// 0 before `a`, 1 after `b`.
+priv fn from_to(t: f32, a: f32, b: f32) -> f32 { ease((t - a) / (b - a)) }
+/// Rises over `a..b`, falls over `c..d`.
+priv fn during(t: f32, a: f32, b: f32, c: f32, d: f32) -> f32 { from_to(t, a, b) * (1.0 - from_to(t, c, d)) }
+priv fn mix(a: f32, b: f32, x: f32) -> f32 { a + (b - a) * x }
+priv fn fract(x: f32) -> f32 { x - std.f32.floor(x) }
+/// A repeatable random number in 0..1.
+priv fn chance(i: u64, salt: u64) -> f32 { fract(std.f32.sin((i * 7 + salt * 131 + 1).to_f32() * 12.9898) * 43758.547) }
+
+// ---- the ring -----------------------------------------------------------
+
+/// A point `t` radians along a ribbon, `across` from its middle, `lift` off its face.
+priv fn on_ribbon(ribbon: u64, t: f32, across: f32, lift: f32) -> bloodshot.V3 {
+    let around = TAU * ribbon.to_f32() / RIBBONS.to_f32() + t
+    let ct = std.f32.cos(around)
+    let st = std.f32.sin(around)
+    let cp = std.f32.cos(t)
+    let sp = std.f32.sin(t)
+    let reach = 1.0 + TUBE * cp
+    let normal = v(cp * ct, cp * st, sp)
+    let along = v(0.0 - TUBE * sp * ct - reach * st, 0.0 - TUBE * sp * st + reach * ct, TUBE * cp).unit()
+    let wide = normal.cross(along)
+    v(reach * ct, reach * st, TUBE * sp).add(wide.mul(across)).add(normal.mul(lift - 1.1 * across * across)).mul(FIT)
+}
+
+priv fn grid(mut m: bloodshot.Mesh3D, base: u64, rows: u64, cols: u64, outward: bool) {
+    let row = cols + 1
+    for i in 0..rows {
+        for j in 0..cols {
+            let a = base + i * row + j
+            let b = a + row
+            if outward { m.triangle(a, b, a + 1); m.triangle(a + 1, b, b + 1) }
+            else { m.triangle(a, a + 1, b); m.triangle(a + 1, b + 1, b) }
+        }
+    }
+}
+
+priv fn add_face(mut m: bloodshot.Mesh3D, ribbon: u64, length: f32, outward: bool) {
+    let rows: u64 = 200
+    let eps: f32 = 0.004
+    let lift: f32 = if outward { 0.007 } else { -0.007 }
+    let base = m.positions.len()
+    for i in 0..=rows {
+        let t = length * i.to_f32() / rows.to_f32()
+        for j in 0..=6u64 {
+            let a = HALF_WIDTH * (j.to_f32() / 3.0 - 1.0)
+            let du = on_ribbon(ribbon, t + eps, a, lift).sub(on_ribbon(ribbon, t - eps, a, lift))
+            let da = on_ribbon(ribbon, t, a + eps, lift).sub(on_ribbon(ribbon, t, a - eps, lift))
+            let out = du.cross(da).unit()
+            m.vertex(on_ribbon(ribbon, t, a, lift), if outward { out } else { out.mul(-1.0) }, 0.0, t)
+        }
+    }
+    grid(mut m, base, rows, 6, outward)
+}
+
+priv fn add_edge(mut m: bloodshot.Mesh3D, ribbon: u64, length: f32, across: f32) {
+    let rows: u64 = 200
+    let base = m.positions.len()
+    for i in 0..=rows {
+        let t = length * i.to_f32() / rows.to_f32()
+        let middle = on_ribbon(ribbon, t, across, 0.0)
+        for j in 0..=10u64 {
+            let turn = TAU * j.to_f32() / 10.0
+            let p = on_ribbon(ribbon, t, across + EDGE * std.f32.cos(turn), EDGE * std.f32.sin(turn))
+            m.vertex(p, p.sub(middle).unit(), 0.0, t)
+        }
+    }
+    grid(mut m, base, rows, 10, true)
+}
+
+priv fn bands(length: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for r in 0..RIBBONS { add_face(mut m, r, length, true); add_face(mut m, r, length, false) }
+    m
+}
+
+priv fn edges(length: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for r in 0..RIBBONS { add_edge(mut m, r, length, 0.0 - HALF_WIDTH); add_edge(mut m, r, length, HALF_WIDTH) }
+    m
+}
+
+// ---- the logos ----------------------------------------------------------
+
+/// A round bar bent along an arc in the XY plane, with round ends.
+priv fn add_arc(mut m: bloodshot.Mesh3D, center: bloodshot.V3, radius: f32, from: f32, to: f32, thick: f32) {
+    let rows: u64 = 48
+    let base = m.positions.len()
+    for i in 0..=rows {
+        let a = mix(from, to, i.to_f32() / rows.to_f32())
+        let out = v(std.f32.cos(a), std.f32.sin(a), 0.0)
+        for j in 0..=16u64 {
+            let turn = TAU * j.to_f32() / 16.0
+            let n = out.mul(std.f32.cos(turn)).add(v(0.0, 0.0, 0.0 - std.f32.sin(turn)))
+            m.vertex(center.add(out.mul(radius)).add(n.mul(thick)), n, 0.0, 0.0)
+        }
+    }
+    grid(mut m, base, rows, 16, to > from)
+    for a in [from, to] {
+        let at = center.add(v(std.f32.cos(a), std.f32.sin(a), 0.0).mul(radius))
+        m.push_mesh(bloodshot.Mesh3D.sphere(thick, 3), bloodshot.Transform3D.at(at))
+    }
+}
+
+/// scrobble-cast-icon.svg: two halves, each a dot sending two waves to the other. One unit wide.
+priv fn cast_mark() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let u: f32 = 1.0 / 88.0
+    for half in 0..2u64 {
+        let turn = 40.0 * TAU / 360.0 + half.to_f32() * TAU * 0.5
+        let center = v(std.f32.cos(turn), std.f32.sin(turn), 0.0).mul(-28.0 * u)
+        m.push_mesh(bloodshot.Mesh3D.sphere(4.2 * u, 4), bloodshot.Transform3D.at(center))
+        for r in [14.0f32, 28.0f32] { add_arc(mut m, center, r * u, turn - TAU * 0.25, turn, 4.0 * u) }
+    }
+    m
+}
+
+/// prosodio's logo, from packages/logo/geometry.ts: 60 units tall, one scene unit here.
+priv const PILCROW: str = "<svg viewBox=\"0 0 86.4 60\"><path fill=\"#fff\" d=\"M16 0H46V60H37V9H31V60H22V32H16A16 16 0 0 1 16 0Z\"/></svg>"
+priv fn wave(ring: u64, thick: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let u: f32 = 1.0 / 60.0
+    let sweep = 48.0 * TAU / 360.0
+    add_arc(mut m, v((48.578 - 43.2) * u, (30.0 - 23.0) * u, 0.0), (9.0 + ring.to_f32() * 12.6) * u, 0.0 - sweep, sweep, thick * u)
+    m
+}
+
+/// The letters, from EB Garamond (SIL Open Font License). Capitals are 66 units tall.
+priv const LETTER_Q: str = "M74.4 24.8Q67.2 24.8 62.2 22.8Q57.1 20.7 52.3 17.3Q48.4 14.5 44.9 12Q41.4 9.4 36.5 5.4Q33 2.5 30.1 1.3Q27.1 0 25-1Q20.9-2.9 17.2-5.6Q13.5-8.3 10.7-12Q7.8-15.7 6.2-20.6Q4.5-25.4 4.5-31.5Q4.5-38.3 6.7-44.6Q8.9-50.8 13.2-55.7Q17.5-60.6 23.9-63.5Q30.3-66.4 38.6-66.4Q45.2-66.4 51.2-64Q57.2-61.7 61.8-57.4Q66.4-53 69.1-47Q71.8-40.9 71.8-33.5Q71.8-25.9 69-19Q66.3-12.1 60.9-7Q55.5-1.9 47.5 0.2Q46.7 0.4 46.7 0.9Q46.7 1.4 47.1 1.8Q50 4.9 53.1 7.6Q56.1 10.2 59.8 12.9Q64.8 16.5 69.2 17.9Q73.5 19.2 79.3 19.2Q81.1 19.2 82.7 19Q84.2 18.8 84.9 18.5Q85.4 18.3 85.9 18.2Q86.4 18.1 86.8 18.1Q87.9 18.1 87.9 18.9Q87.9 19.8 87.6 20.3Q87.2 20.8 86.1 21.5Q83.3 23.2 80.3 24Q77.2 24.8 74.4 24.8ZM39.2-2.6Q50.7-2.6 56.5-9.7Q62.2-16.8 62.2-28.6Q62.2-35.5 60.6-41.6Q59-47.7 55.9-52.4Q52.7-57 48-59.6Q43.3-62.2 37-62.2Q25.7-62.2 19.9-55.2Q14.1-48.2 14.1-36.5Q14.1-29.5 15.7-23.4Q17.2-17.3 20.4-12.6Q23.5-7.9 28.2-5.2Q32.9-2.6 39.2-2.6Z"
+priv const LETTER_C: str = "M40.7 1.5Q33.7 1.5 27.2-0.9Q20.7-3.3 15.6-7.7Q10.5-12.2 7.6-18.4Q4.6-24.7 4.6-32.3Q4.6-39.6 7.7-45.8Q10.8-52 16.2-56.6Q21.6-61.2 28.6-63.7Q35.5-66.3 43.2-66.3Q47.1-66.3 49.8-66Q52.5-65.7 55.1-65.2Q57.6-64.6 61-63.7Q62.5-63.3 63.2-62.5Q63.8-61.7 63.9-60.3Q64.1-58 64.4-55.4Q64.7-52.7 64.8-48.8Q64.9-48.1 64.2-47.7Q63.4-47.2 62.6-47.4Q61.7-47.6 61.4-48.7Q60.4-52.5 59.1-55.2Q57.8-58 55.2-59.8Q52.7-61.5 49.2-62.4Q45.6-63.2 41.5-63.2Q35.7-63.2 30.8-60.9Q25.8-58.5 22.3-54.5Q18.7-50.4 16.7-45.3Q14.7-40.2 14.7-34.7Q14.7-28.6 16.7-22.7Q18.6-16.8 22.3-12.1Q25.9-7.3 31-4.5Q36-1.6 42.2-1.6Q49.4-1.6 54.1-4.9Q58.8-8.2 62.1-14.1Q62.8-15.4 64.2-15.4Q65.5-15.4 65.5-13.8Q65.5-13 65.1-11.2Q64.7-9.5 64-7.6Q63.4-5.6 62.8-4.1Q62.1-2.7 61.7-2.3Q61.2-1.9 59.6-1.4Q55.9 0.1 50.8 0.8Q45.6 1.5 40.7 1.5Z"
+priv const LETTER_I: str = "M4.8 0.5Q3.5 0.5 2.7 0.3Q1.9 0 1.9-0.6Q1.9-1.8 5.2-2.4Q9-3.1 11-4.7Q13-6.3 13-9.8L13-55Q13-58.5 11.6-60Q10.1-61.5 6.3-62.2Q3-62.8 3-64.2Q3-64.8 3.8-65Q4.6-65.3 5.9-65.3Q8.6-65.3 10.4-65.2Q12.1-65.1 13.7-65Q15.3-65 17.6-65Q19.8-65 21.2-65Q22.6-65.1 24.2-65.2Q25.8-65.3 28.5-65.3Q29.8-65.3 30.6-65Q31.4-64.8 31.4-64.2Q31.4-63.5 30.6-63Q29.8-62.5 28.1-62.2Q24.4-61.5 22.7-60Q21-58.5 21-55L21-9.8Q21-6.3 23.1-4.7Q25.2-3.1 28.9-2.4Q30.6-2.1 31.4-1.7Q32.2-1.3 32.2-0.6Q32.2 0 31.4 0.3Q30.6 0.5 29.3 0.5Q26.6 0.5 24.9 0.4Q23.1 0.2 21.5 0.1Q19.9 0 17.6 0Q15.1 0 13.3 0.1Q11.4 0.2 9.5 0.4Q7.5 0.5 4.8 0.5Z"
+
+priv fn solid(svg: str, tall: f32, units: f32, depth: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    let doc = bloodshot.parse_svg(svg)?
+    doc.to_mesh(bloodshot.SvgMeshOptions {
+        scale: tall / units, tolerance: 0.05
+        extrude: .Some(bloodshot.ExtrudeOptions { depth, bevel: 0.012, bevel_segments: 3u32 })
+    })?
+}
+
+/// A capital 1.36 units tall, centered on its own middle.
+priv fn letter(path: str, wide: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    solid("<svg viewBox=\"0 -66 $wide 66\"><path fill=\"#fff\" d=\"$path\"/></svg>", 1.36, 66.0, 0.10)?
+}
+
+priv fn backdrop() -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let n = v(0.0, 0.0, 1.0)
+    m.vertex(v(-16.0, -9.0, -3.2), n, 0.0, 0.0)
+    m.vertex(v(16.0, -9.0, -3.2), n, 1.0, 0.0)
+    m.vertex(v(16.0, 9.0, -3.2), n, 1.0, 1.0)
+    m.vertex(v(-16.0, 9.0, -3.2), n, 0.0, 1.0)
+    m.triangle(0, 1, 2)
+    m.triangle(0, 2, 3)
+    m
+}
+
+// ---- materials ----------------------------------------------------------
+
+priv fn enamel() -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: v(0.010, 0.040, 0.165), roughness: 0.57, clearcoat: 0.25, coat_roughness: 0.37 }
+}
+/// The ring's metal: between rust and gold, a little aged.
+priv fn metal(bright: f32) -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: v(0.78, 0.346, 0.124).mul(bright), metallic: 1.0, roughness: 0.34 }
+}
+priv fn glowing() -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: v(0.0, 0.0, 0.0), emission: v(1.5, 1.5, 1.5) }
+}
+priv const PALE: bloodshot.V3 = bloodshot.V3 { x: 0.62, y: 0.78, z: 1.0 }
+priv const WARM: bloodshot.V3 = bloodshot.V3 { x: 1.0, y: 0.52, z: 0.20 }
+
+// ---- the film -----------------------------------------------------------
+
+pub struct Story {
+    priv script: Map<str, str>
+    priv wall: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+    priv ball: bloodshot.MeshId
+    priv cast: bloodshot.MeshId
+    priv pilcrow: bloodshot.MeshId
+    priv thin_waves: bloodshot.MeshId
+    /// Three waves, then Q, C and I, then the growing ribbons: bands and edges in turn.
+    priv waves: bloodshot.MeshId
+    priv letters: bloodshot.MeshId
+    priv ribbons: bloodshot.MeshId
+    /// How wide the four initials of the motto are at 72 points.
+    priv initials: [f32; 4]
+    priv last_line: f32
+    priv closing: [f32; 2]
+}
+
+priv fn nth(id: bloodshot.MeshId, i: u64) -> bloodshot.MeshId { bloodshot.MeshId { index: id.index + i.to_u32() } }
+
+/// What the ring is doing at film time `now`.
+@derive(Copy)
+priv struct Pose { at: bloodshot.Transform3D, grown: f32, size: f32 }
+
+priv fn ring_pose(now: f32) -> Pose {
+    let grown = if now < 60.0 { from_to(now, 17.0, 21.5) } else { from_to(now, 65.6, 69.6) }
+    let nats = during(now, 21.5, 24.5, 31.5, 34.0)
+    let dial = during(now, 33.0, 34.5, 43.0, 44.5)
+    let pupil = during(now, 43.5, 46.0, 54.0, 55.5)
+    let gone = from_to(now, 54.3, 55.8)
+    let back = from_to(now, 67.5, 71.0)
+    // Steady scenes in the middle; at the end, the loop: a slow turn, Earth's tilt, a slight pinch.
+    let x = (now - 66.0) / 10.0
+    let pinch = back * (0.5 - 0.5 * std.f32.cos(2.0 * TAU * x))
+    let lean = 52.0 * nats + back * EARTH_TILT * std.f32.sin(TAU * x)
+    let size = if now < 60.0 { (1.0 - 0.14 * dial + 0.35 * pupil) * (1.0 - gone) } else { FINAL }
+    let place = if now < 60.0 { v(ASIDE + 0.38 * pupil, 0.0, 0.0) } else { v(0.0, FINAL_UP, 0.0) }
+    let spin = bloodshot.transform_axis_angle(v(0.0, 0.0, 1.0), 2.0 * TAU / RIBBONS.to_f32() * now / 10.0)
+    let squeeze = bloodshot.Transform3D {}.scaled(size * (1.0 + 0.031 * pinch), size * (1.0 - 0.11 * pinch), size)
+    let tip = bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), 0.0 - lean * TAU / 360.0)
+    Pose { at: bloodshot.Transform3D.at(place).compose(tip).compose(squeeze).compose(spin), grown, size }
+}
+
+priv fn lens(now: f32) -> bloodshot.Camera3D {
+    // Tailscale opens on the surface of its middle dot, then falls back until the whole mark shows.
+    let back = if now < 11.0 { 1.0 } else { from_to(now, 11.0, 15.0) }
+    // At the end it moves in on the domes, and falls back as the ring closes around them.
+    let near = during(now, 64.0, 66.4, 67.0, 71.0)
+    let z = 0.27 * std.f32.exp(3.5066 * back) - 3.2 * near
+    let x = if now > 60.0 { 0.0 } else { ASIDE * (1.0 - (z - 0.27) / 8.73) }
+    let y = FINAL_UP * near
+    bloodshot.Camera3D.photograph(v(x, y, z), v(x, y, z - 1.0), z, 0.24, 0.686, 64.0)
+}
+
+impl bloodshot.Painter for Story {
+    fn draw(r: Story, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut view: ui.View<bloodshot.PreviewMsg>) {
+        let now = bloodshot.secs(sample.t_ns)
+        view.stack("story", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut view =>
+            light(r, now, mut stage)
+            let pose = ring_pose(now)
+            draw_ring(r, pose, mut stage)
+            let sparks = bloodshot.SphereCloud3D {}
+            tailscale(now, pose, mut sparks)
+            nats(r, now, pose, mut sparks, mut stage)
+            ted1k(now, mut sparks)
+            if sparks.data.len() > 0 { stage.scene3d.sphere_cloud(sparks, bloodshot.Transform3D {}, glowing()) }
+            scrobblecast(r, now, mut stage)
+            prosodio(r, now, mut stage)
+            letters(r, now, mut stage)
+            words(r, now, mut view, mut stage)
+        }
+    }
+}
+
+priv fn light(r: Story, now: f32, mut stage: bloodshot.Stage) {
+    let cam = lens(now)
+    // Up out of the dark, and down again at the very end.
+    let lit = from_to(now, 0.0, 0.5) * (1.0 - from_to(now, 76.0, 76.9))
+    stage.scene3d.begin_shutter(cam, cam, bloodshot.Trace3D {
+        spp: 48u32, bounces: 5u32, sample_key: .Some(77u64), denoise_passes: 3u32
+        environment: v(0.010, 0.016, 0.034), exposure: 0.02 + 1.18 * lit
+    })
+    stage.scene3d.instance(r.wall, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: v(0.005, 0.013, 0.038), roughness: 0.9 })
+    let up = v(0.0, 1.0, 0.0)
+    let middle = v(0.0, 0.0, 0.0)
+    stage.scene3d.area_light(r.card, v(-3.6, 3.9, 4.6), middle, up, 2.6, 2.6, v(230.0, 186.0, 136.0))
+    stage.scene3d.area_light(r.card, v(4.6, 1.2, 2.2), middle, up, 0.8, 4.2, v(92.0, 112.0, 150.0))
+    stage.scene3d.area_light(r.card, v(0.6, -4.6, 2.4), middle, up, 3.6, 0.7, v(96.0, 62.0, 38.0))
+    stage.scene3d.area_light(r.card, v(1.8, 2.6, 9.6), middle, up, 5.0, 4.0, v(170.0, 170.0, 187.0))
+    stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+        log_contrast: 1.05, bloom_threshold: 1.3, bloom_intensity: 0.06, bloom_radius_px: 16.0, vignette: 0.22
+    })
+}
+
+priv fn draw_ring(r: Story, pose: Pose, mut stage: bloodshot.Stage) {
+    if pose.grown <= 0.0 || pose.size < 0.01 { return }
+    let step = (pose.grown * GROWTH.to_f32() + 0.5).to_u64()
+    let i = 2 * (std.num.clamp<u64>(step, 1, GROWTH) - 1)
+    stage.scene3d.instance(nth(r.ribbons, i), pose.at, enamel())
+    stage.scene3d.instance(nth(r.ribbons, i + 1), pose.at, metal(0.5))
+}
+
+priv fn spark(mut c: bloodshot.SphereCloud3D, at: bloodshot.V3, radius: f32, glow: bloodshot.V3) {
+    if radius > 0.0005 { c.push_droplet(bloodshot.Droplet { position: at, radius, tint: glow }) }
+}
+
+priv fn home(i: u64) -> bloodshot.V3 { v(ASIDE + ((i % 3).to_f32() - 1.0) * 0.5, (1.0 - (i / 3).to_f32()) * 0.5, 0.0) }
+/// The mark's four bright dots make a T; the other five are dim.
+priv fn bright(i: u64) -> f32 { if i == 3 || i == 4 || i == 5 || i == 7 { 1.0 } else { 0.16 } }
+
+/// The nine dots, then the same dots streaming out to become the ribbons.
+priv fn tailscale(now: f32, pose: Pose, mut c: bloodshot.SphereCloud3D) {
+    if now < 11.0 || now > 23.0 { return }
+    for i in 0..9u64 {
+        let left = from_to(now, 16.2 + chance(i, 1) * 0.5, 18.2 + chance(i, 1) * 0.5)
+        spark(mut c, home(i), 0.17 * (1.0 - left), PALE.mul(bright(i) * 0.62 * from_to(now, 11.0, 12.0)))
+    }
+    for ribbon in 0..RIBBONS {
+        for slot in 0..BEADS {
+            let i = ribbon * BEADS + slot
+            let start = 16.2 + slot.to_f32() * 0.14 + chance(i, 2) * 0.3
+            let u = from_to(now, start, start + 1.9)
+            if now < start { continue }
+            let seat = pose.at.point(on_ribbon(ribbon, TAU * slot.to_f32() / BEADS.to_f32(), 0.0, 0.03))
+            let out = v(chance(i, 3) - 0.5, chance(i, 4) - 0.5, chance(i, 5)).mul(1.6 * u * (1.0 - u))
+            let size = mix(0.06, 0.03, u) * (1.0 - from_to(now, 21.0, 22.5))
+            spark(mut c, bloodshot.V3.lerp(home(i % 9), seat, u).add(out), size, PALE.mul(0.62 * mix(bright(i % 9), 1.0, u)))
+        }
+    }
+}
+
+/// Said once in the middle, heard on all seven ribbons. Every 2.2 seconds.
+priv fn nats(r: Story, now: f32, pose: Pose, mut c: bloodshot.SphereCloud3D, mut stage: bloodshot.Stage) {
+    let shown = during(now, 23.0, 24.0, 32.6, 33.4)
+    if shown <= 0.01 { return }
+    let beat = fract((now - 24.2) / 2.2)
+    let started = now >= 24.2
+    let swell = if started { std.f32.exp(0.0 - beat * 9.0) } else { 0.0 }
+    let ball = pose.at.compose(bloodshot.Transform3D {}.scaled(0.17 * shown, 0.17 * shown, 0.17 * shown))
+    stage.scene3d.instance(r.ball, ball, metal(0.55 + 0.7 * swell))
+    if !started { return }
+    for ribbon in 0..RIBBONS {
+        for tail in 0..16u64 {
+            let u = beat * 1.25 - tail.to_f32() * 0.011
+            if u <= 0.0 || u >= 1.0 { continue }
+            // Leave the middle for the ribbon's inner side, then run along it.
+            let t = TAU * 0.5 + TAU * 0.92 * ui.clamp01((u - 0.16) / 0.84)
+            let p = on_ribbon(ribbon, t, 0.0, 0.035).mul(ui.clamp01(u / 0.16))
+            let fade = (1.0 - tail.to_f32() / 16.0) * (1.0 - from_to(u, 0.85, 1.0))
+            spark(mut c, pose.at.point(p), 0.048 * shown * fade, WARM)
+        }
+    }
+}
+
+/// A minute of readings on a dial, ten times faster than life. Three never arrive.
+priv fn ted1k(now: f32, mut c: bloodshot.SphereCloud3D) {
+    let shown = during(now, 33.8, 34.8, 43.0, 44.0)
+    if shown <= 0.0 { return }
+    let second = (now - 35.0) * 10.0
+    for i in 0..60u64 {
+        let a = TAU * 0.25 - TAU * i.to_f32() / 60.0
+        let at = v(ASIDE + 1.40 * std.f32.cos(a), 1.40 * std.f32.sin(a), 0.0)
+        let arrived = i.to_f32() <= second && !(i >= 37 && i < 40)
+        let fresh = if arrived { std.f32.exp(0.0 - (second - i.to_f32()) * 0.35) } else { 0.0 }
+        let size = if arrived { 0.026 + 0.034 * fresh } else { 0.009 }
+        spark(mut c, at, size * shown, if arrived { bloodshot.V3.lerp(PALE.mul(0.55), WARM, fresh) } else { PALE.mul(0.3) })
+    }
+}
+
+/// Three copies of the same mark inside the pupil. They draw together when they agree.
+priv fn scrobblecast(r: Story, now: f32, mut stage: bloodshot.Stage) {
+    for i in 0..3u64 {
+        let shown = during(now, 46.0 + i.to_f32() * 0.5, 46.7 + i.to_f32() * 0.5, 54.0, 54.8)
+        if shown <= 0.01 { continue }
+        let agreed = from_to(now, 51.4, 52.2)
+        let a = TAU * 0.25 + TAU * i.to_f32() / 3.0
+        let at = v(ASIDE + 0.38 + std.f32.cos(a) * mix(0.40, 0.33, agreed), std.f32.sin(a) * mix(0.40, 0.33, agreed), 0.35)
+        let size = 0.50 * shown
+        let sway = bloodshot.transform_axis_angle(v(0.0, 1.0, 0.0), 0.35 * std.f32.sin(now * 1.1 + i.to_f32()))
+        stage.scene3d.instance(r.cast, bloodshot.Transform3D.at(at).compose(sway).compose(bloodshot.Transform3D {}.scaled(size, size, size)), metal(0.85))
+    }
+}
+
+/// When each half line of the poem is spoken.
+priv fn spoken(line: u64) -> f32 { 57.4 + line.to_f32() * 1.45 }
+
+priv fn prosodio(r: Story, now: f32, mut stage: bloodshot.Stage) {
+    let shown = during(now, 55.4, 56.6, 69.0, 70.4)
+    if shown <= 0.01 { return }
+    // The waves fan open into domes, then the whole logo turns until they face the viewer.
+    let open = from_to(now, 62.0, 64.0)
+    let turn = from_to(now, 64.0, 66.6)
+    let sway = 0.22 * std.f32.sin((now - 55.0) * 0.5) * (1.0 - turn)
+    let size = mix(1.15, 1.0, turn) * shown
+    let base = bloodshot.Transform3D.at(v(mix(-1.70, 0.0, turn), mix(-0.10, FINAL_UP, turn), 0.0))
+        .compose(bloodshot.transform_axis_angle(v(0.0, 1.0, 0.0), sway - TAU * 0.25 * turn))
+        .compose(bloodshot.Transform3D {}.scaled(size, size, size))
+    // The domes' axis runs 7 units above the pilcrow's middle: bring it to the center as they turn.
+    let axis: f32 = 7.0 / 60.0
+    let at = base.compose(bloodshot.Transform3D.at(v(0.0, 0.0 - axis * turn, 0.0)))
+    if turn < 0.97 { stage.scene3d.instance(r.pilcrow, at, metal(0.85)) }
+    for i in 0..3u64 {
+        // Each half line sends one ripple out through the waves.
+        let heard: f32 = 0.0
+        for line in 0..4u64 {
+            let since = now - spoken(line) - i.to_f32() * 0.16
+            if since > 0.0 { heard += std.f32.exp(0.0 - since * 3.2) * ui.clamp01(since * 12.0) }
+        }
+        let m = metal(0.6 + 0.65 * ui.clamp01(heard))
+        stage.scene3d.instance(nth(r.waves, i), at, m.clone())
+        if open <= 0.0 { continue }
+        for rib in 1..RIBBONS {
+            let fan = TAU * 0.5 * rib.to_f32() / RIBBONS.to_f32() * open
+            let about = bloodshot.Transform3D.at(v(0.0, axis, 0.0))
+                .compose(bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), fan))
+                .compose(bloodshot.Transform3D.at(v(0.0, 0.0 - axis, 0.0)))
+            stage.scene3d.instance(nth(r.thin_waves, i), at.compose(about), m.clone())
+        }
+    }
+}
+
+/// Q, C, I, C threaded through the ring, as in the original artwork.
+priv fn letters(r: Story, now: f32, mut stage: bloodshot.Stage) {
+    let places = [(0u64, -1.66f32), (1u64, -0.20f32), (2u64, 0.83f32), (1u64, 1.86f32)]
+    for i in 0..4u64 {
+        let (shape, x) = places[i]
+        let u = from_to(now, 69.4 + i.to_f32() * 0.35, 71.0 + i.to_f32() * 0.35)
+        if u <= 0.01 { continue }
+        let at = bloodshot.Transform3D.at(v(x * 0.92, FINAL_UP, mix(-1.6, 0.32, u)))
+        stage.scene3d.instance(nth(r.letters, shape), at.compose(bloodshot.Transform3D {}.scaled(0.9 * u, 0.9 * u, 1.0)), metal(0.9))
+    }
+}
+
+// ---- the words ----------------------------------------------------------
+
+/// The script's `- name: text` lines.
+priv fn read_script(path: str) -> Map<str, str> needs { std.sys.Fs } fails { bloodshot.Error } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { _e => fail bloodshot.err(.InvalidInput, "cannot read the script at $path") }
+    let out: Map<str, str> = Map.new()
+    for line in text.lines() {
+        if !line.starts_with("- ") { continue }
+        let parts = try { line[2..line.len()].split_once(": ")? } catch { _e => continue }
+        out.insert(parts.before.trim(), parts.after.trim())
+    }
+    out
+}
+
+/// A missing line shows its own name, so it is easy to find.
+priv fn line_of(script: Map<str, str>, name: str) -> str { script.get(name) ?? name }
+
+priv fn say(mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size: f32, face: u8, ink: ui.Color, shown: f32) {
+    if shown <= 0.004 { return }
+    bloodshot.draw_text(mut view, mut stage, key, text, bloodshot.TextSpec {
+        x, y, size_pt: size, face, ink: ui.Color { a: ink.a * shown, ..ink }
+    })
+}
+
+/// A heading and its lines (`name`, then `name.1`, `name.2`...), rising into place at the left.
+priv fn note(r: Story, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, name: str, lines: u64, now: f32, from: f32, to: f32) {
+    let shown = during(now, from, from + 0.7, to - 0.6, to)
+    say(mut view, mut stage, name, line_of(r.script, name), 56.0, 176.0 + 12.0 * (1.0 - shown), 46.0, SANS_BOLD, WHITE, shown)
+    for i in 0..lines {
+        let late = from + 0.5 + i.to_f32() * 0.35
+        let part = during(now, late, late + 0.7, to - 0.6, to)
+        let line = "$name.${i + 1}"
+        say(mut view, mut stage, line, line_of(r.script, line), 58.0, 244.0 + i.to_f32() * 29.0 + 8.0 * (1.0 - part), 20.0, SANS, MIST, part)
+    }
+}
+
+priv fn words(r: Story, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    motto(r, now, mut view, mut stage)
+    note(r, mut view, mut stage, "tailscale", 2, now, 14.4, 21.4)
+    note(r, mut view, mut stage, "nats", 2, now, 23.2, 32.6)
+    note(r, mut view, mut stage, "ted1k", 3, now, 34.0, 43.4)
+    say(mut view, mut stage, "ted1k.gap", line_of(r.script, "ted1k.gap"), 58.0, 356.0, 20.0, SANS_BOLD, RUST, during(now, 39.2, 39.8, 42.8, 43.4))
+    note(r, mut view, mut stage, "cast", 2, now, 45.0, 54.6)
+    fingerprints(r, now, mut view, mut stage)
+    poem(r, now, mut view, mut stage)
+    let ask = during(now, 72.2, 73.0, 76.0, 76.7) * (1.0 - from_to(now, 73.9, 74.2))
+    say(mut view, mut stage, "end.q", line_of(r.script, "end.question"), 480.0 - r.closing[0] * 0.5, 488.0, 24.0, SANS, MIST, ask)
+    say(mut view, mut stage, "end.a", line_of(r.script, "end.answer"), 480.0 - r.closing[1] * 0.5, 488.0, 24.0, SANS_BOLD, WHITE, during(now, 74.2, 74.6, 76.0, 76.7))
+}
+
+/// Four words, one by one. Then only their first letters stay, and close up into the name.
+priv fn motto(r: Story, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    if now > 11.2 { return }
+    let widths = r.initials
+    let gather = from_to(now, 7.4, 9.0)
+    let out = 1.0 - from_to(now, 10.3, 11.0)
+    let gap: f32 = 6.0
+    let x = 480.0 - (widths[0] + widths[1] + widths[2] + widths[3] + 3.0 * gap) * 0.5
+    for i in 0..4u64 {
+        let word = line_of(r.script, "motto.${i + 1}")
+        let start = 0.5 + i.to_f32() * 0.75
+        let shown = from_to(now, start, start + 0.5)
+        let y = 76.0 + i.to_f32() * 84.0 + 16.0 * (1.0 - shown)
+        say(mut view, mut stage, "q.$i", word[0..1], mix(120.0, x, gather), mix(y, 216.0, gather), 72.0, SANS_BOLD, RUST, shown * out)
+        say(mut view, mut stage, "r.$i", word[1..word.len()], 120.0 + widths[i], y, 72.0, SANS_BOLD, WHITE, shown * (1.0 - from_to(now, 6.7, 7.4)))
+        x += widths[i] + gap
+    }
+    let told = during(now, 3.9, 4.6, 6.7, 7.4)
+    say(mut view, mut stage, "m.en", line_of(r.script, "motto.meaning"), 560.0, 340.0, 22.0, SANS, WHITE, told)
+    say(mut view, mut stage, "m.by", line_of(r.script, "motto.source"), 560.0, 372.0, 17.0, SANS, MIST, told)
+}
+
+priv fn fingerprints(r: Story, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let healed = now >= 51.2
+    let all_in = now >= 48.9
+    for i in 0..3u64 {
+        let start = 47.2 + i.to_f32() * 0.7
+        let shown = during(now, start, start + 0.3, 54.0, 54.6)
+        let y = 322.0 + i.to_f32() * 27.0
+        let print = if i == 2 && !healed { "5b02af" } else { "9c41e7" }
+        let ink = if all_in && !healed { RUST } else { WHITE }
+        say(mut view, mut stage, "h.$i", line_of(r.script, "cast.host${i + 1}"), 58.0, y, 17.0, SANS, MIST, shown)
+        say(mut view, mut stage, "d.$i", print, 138.0, y, 17.0, MONO, ink, shown)
+    }
+    let verdict = line_of(r.script, if healed { "cast.converged" } else { "cast.diverged" })
+    say(mut view, mut stage, "verdict", verdict, 58.0, 412.0, 20.0, SANS_BOLD, if healed { WHITE } else { RUST }, during(now, 49.3, 49.7, 54.0, 54.6))
+}
+
+/// prosodio's hero page: a pilcrow at the head of a ruled page. Two alexandrines, four half lines.
+priv fn poem(r: Story, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let shown = during(now, 55.8, 56.8, 64.0, 64.8)
+    say(mut view, mut stage, "p.h", line_of(r.script, "prosodio"), 56.0, 52.0, 34.0, SANS_BOLD, WHITE, shown)
+    say(mut view, mut stage, "p.s", line_of(r.script, "prosodio.1"), 58.0, 98.0, 18.0, SANS, MIST, shown)
+    let left: f32 = 486.0
+    let top: f32 = 158.0
+    let pitch: f32 = 56.0
+    for i in 0..5u64 {
+        let drawn = from_to(now, 56.0 + i.to_f32() * 0.12, 57.0 + i.to_f32() * 0.12)
+        if shown * drawn > 0.01 {
+            let rule = ui.Rect.new(left, top + i.to_f32() * pitch, 418.0 * drawn, 1.5)
+            let _ = bloodshot.draw_panel(mut view, "rule$i", rule, bloodshot.PanelSpec { fill: ui.Color { a: 0.35 * shown, ..MIST } })
+        }
+    }
+    for i in 0..4u64 {
+        let line = line_of(r.script, "poem.${i + 1}")
+        let read = from_to(now, spoken(i), spoken(i) + 0.9)
+        let y = top + i.to_f32() * pitch + 9.0
+        if i < 3 {
+            say(mut view, mut stage, "l$i", line, left + 2.0, y, 31.0, SERIF, WHITE, read * shown)
+        } else {
+            // The last words stay, move to the middle, and the eye opens around them.
+            let go = from_to(now, 64.0, 65.6)
+            let fade = read * (1.0 - from_to(now, 66.2, 67.0))
+            say(mut view, mut stage, "l3", line, mix(left + 2.0, 480.0 - r.last_line * 0.5, go), mix(y, 484.0, go), 31.0, SERIF, WHITE, fade)
+        }
+    }
+    let told = during(now, 62.3, 63.0, 64.0, 64.8)
+    say(mut view, mut stage, "p.en", line_of(r.script, "poem.meaning"), left + 2.0, 400.0, 18.0, SANS, MIST, told)
+    say(mut view, mut stage, "p.by", line_of(r.script, "poem.source"), left + 2.0, 428.0, 15.0, SANS, MIST, told)
+}
+
+// ---- sound --------------------------------------------------------------
+
+priv fn at(s: f32) -> u64 { bloodshot.ms((s * 1000.0).to_u64()) }
+
+priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails { bloodshot.Error } {
+    let track = audio.sfx.Track.new(at(SCENES.to_f32() * SCENE_S), 48000u32)
+    // D, F, A, D: the motto's four words, heard again when its letters return.
+    let notes = [146.83f64, 174.61, 220.0, 293.66]
+    for i in 0..4u64 {
+        track.chime(at(0.5 + i.to_f32() * 0.75), notes[i], 1600.0, 0.3, 0.0, 0.30)
+        track.chime(at(70.2 + i.to_f32() * 0.35), notes[i], 2600.0, 0.3, 0.0, 0.34)
+        track.chime(at(spoken(i)), notes[3 - i] * 2.0, 1500.0, 0.2, 0.2, 0.16)
+    }
+    track.sweep(at(11.0), 3600.0, 900.0, 160.0, 1.2, 0.0, 0.3, 0.10)
+    track.sweep(at(16.2), 5200.0, 180.0, 900.0, 1.2, 0.3, 0.0, 0.10)
+    for i in 0..4u64 {
+        let t = 24.2 + i.to_f32() * 2.2
+        track.chime(at(t), 220.0, 700.0, 0.2, 0.0, 0.26)
+        track.chime(at(t + 0.30), 440.0, 900.0, 0.3, 0.4, 0.12)
+    }
+    for i in 0..60u64 {
+        if i >= 37 && i < 40 { continue }
+        track.ticker_tick(at(35.0 + i.to_f32() * 0.1), 1.6, 0.10)
+    }
+    for i in 0..3u64 { track.chime(at(47.2 + i.to_f32() * 0.7), if i == 2 { 311.13 } else { 293.66 }, 900.0, 0.2, 0.3, 0.20) }
+    for f in [293.66f64, 440.0, 587.33] { track.chime(at(51.2), f, 2200.0, 0.2, 0.3, 0.16) }
+    track.sweep(at(65.0), 4200.0, 700.0, 110.0, 1.0, 0.0, 0.0, 0.14)
+    track.chime(at(74.2), 73.42, 2600.0, 0.4, 0.0, 0.40)
+    bloodshot.write_wav_i16(path, track.master_clean(-22.0, -2.5))?
+    bloodshot.AudioClip.single(path)
+}
+
+// ---- assembly -----------------------------------------------------------
+
+priv fn fonts() -> Vec<bloodshot.FontSpec> {
+    [
+        bloodshot.FontSpec { slot: SANS, spec: "AvenirNext-Medium" }
+        bloodshot.FontSpec { slot: SANS_BOLD, spec: "AvenirNext-Bold" }
+        bloodshot.FontSpec { slot: SERIF, spec: GEORGIA }
+        bloodshot.FontSpec { slot: MONO, spec: "Menlo-Regular" }
+    ]
+}
+
+priv fn initial_width(script: Map<str, str>, name: str) -> f32 needs { bloodshot.TextHost } {
+    let first = line_of(script, name)[0..1].clone()
+    bloodshot.exact_advance(first, 72.0, SANS_BOLD)
+}
+
+priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Story> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let script = read_script("../../films/qcic_story.md")?
+    // Widths are measured here, before the film opens its fonts.
+    let avenir = "/System/Library/Fonts/Avenir Next.ttc"
+    let _ = bloodshot.register_font_file("$avenir#AvenirNext-Medium", SANS)
+    let _ = bloodshot.register_font_file("$avenir#AvenirNext-Bold", SANS_BOLD)
+    let _ = bloodshot.register_font_file(GEORGIA, SERIF)
+    let g = bloodshot.Geometry3D {}
+    let wall = g.add(backdrop())
+    let card = g.add(bloodshot.Mesh3D.panel())
+    let ball = g.add(bloodshot.Mesh3D.sphere(1.0, 5))
+    let cast = g.add(cast_mark())
+    let pilcrow = g.add(solid(PILCROW, 1.0, 60.0, 0.16)?)
+    let waves = g.add(wave(0, 3.6))
+    for i in 1..3u64 { let _ = g.add(wave(i, 3.6)) }
+    let thin_waves = g.add(wave(0, 1.8))
+    for i in 1..3u64 { let _ = g.add(wave(i, 1.8)) }
+    let letters = g.add(letter(LETTER_Q, 76.3)?)
+    let _ = g.add(letter(LETTER_C, 71.0)?)
+    let _ = g.add(letter(LETTER_I, 34.0)?)
+    let ribbons = nth(letters, 3)
+    for i in 1..=GROWTH {
+        let length = TAU * i.to_f32() / GROWTH.to_f32()
+        let _ = g.add(bands(length))
+        let _ = g.add(edges(length))
+    }
+    let seq = bloodshot.Seq.new()
+    let names = ["Motto", "Tailscale", "NATS", "ted1k", "Scrobblecast", "prosodio", "The eye"]
+    for i in 0..SCENES {
+        seq.seek(at(i.to_f32() * SCENE_S))
+        let _ = seq.beat(names[i])
+    }
+    seq.seek(at(SCENES.to_f32() * SCENE_S))
+    bloodshot.Scene<Story> {
+        title: "QCIC", duration_ns: at(SCENES.to_f32() * SCENE_S), tl: seq.compile_timeline()?, geometry: move g, fonts: fonts()
+        spec: bloodshot.CanvasSpec { trace_detail: 2u32, ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Story {
+            wall, card, ball, cast, pilcrow, thin_waves, waves, letters, ribbons
+            initials: [
+                initial_width(script, "motto.1")
+                initial_width(script, "motto.2")
+                initial_width(script, "motto.3")
+                initial_width(script, "motto.4")
+            ]
+            last_line: bloodshot.exact_advance(line_of(script, "poem.4"), 31.0, SERIF)
+            closing: [bloodshot.exact_advance(line_of(script, "end.question"), 24.0, SANS), bloodshot.exact_advance(line_of(script, "end.answer"), 24.0, SANS_BOLD)]
+            script: move script
+        }
+        auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path)?] } else { [] }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try {
+            params.apply_cli_overrides()?
+            let .Some(opts) = params.finish()? else { return 0u8 }
+            let wav: Option<str> = if opts.uses_audio() { .Some("target/qcic_story.wav") } else { .None }
+            bloodshot.run_scene_cli(build_scene(wav)?, opts)
+        } catch {
+            e => { std.sys.Stdio.eprintln("QCIC story: ${e.detail}"); 1u8 }
+        }
+    }
+}

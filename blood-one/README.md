@@ -9,6 +9,8 @@ A [Blood](https://github.com/anomalyco/blood) workspace, for trying the language
 - `films/qcic_ring.blood`: the QCIC logo in 3D, rendered with Bloodshot: a ring that
   turns and eases in and out of a slight eye shape. `--set alert=1` adds a ribbon
   drifting to rust, and a blink
+- `films/qcic_story.blood`: QCIC explained in 77 seconds, seven scenes. Its words live in
+  `films/qcic_story.md`: edit that and render again, no rebuild
 - `films/metal_picker.blood`: grid of metal balls, used to pick the ring's color
 - `web/`: the same ring and ten-second loop, live in the browser with three.js,
   on midnight blue `#0c1628` (the dark side of the "prosodio" theme on the
@@ -19,7 +21,7 @@ A [Blood](https://github.com/anomalyco/blood) workspace, for trying the language
 - [ ] QCIC ring: letters woven through it, starfield, scrollwork
 - [ ] QCIC icon: the wide-band ring at Earth's tilt (`half_width=0.15 edge=0.034
       view=23.44`) for 64 px and up. 32 px is a stretch: needs a flat version
-- [ ] QCIC explainer video (see [Explainer](#explainer))
+- [ ] QCIC explainer: first draft is done, now tweak the script (see [Explainer](#explainer))
 - [ ] One shared theme for QCIC, Scrobblecast and prosodio. Agree on one short list
       of color names first, then move one site at a time
   - Dark: midnight `#0c1628`, the ring's blue, one warm metal accent
@@ -106,14 +108,19 @@ Then delete `blood-one/`.
 
 ## Explainer
 
-An idea for later: a short film about QCIC. The steady loop is cut in half, and the
-story goes in between, so it starts and ends on the ring.
+The script, scene by scene, is `films/qcic_story.md`. Draft render, about 10 minutes:
 
-- Tailscale: its nine-dot mark opens inside the pupil and spreads into the network
-- NATS: one message rides the ring and drops to everyone listening
-- ted1k: a reading every second, drawn as a dial; a few never arrive
-- scast: three copies, each showing its checksum as a shape (QCIC's table uses ● ◆ ■ ▲)
-- Later: checksums of archives
+```bash
+cd scratch/bloodshot
+cp ../../films/qcic_story.blood src/examples/flagship/
+./scripts/bloodshot build qcic_story
+./target/qcic_story --lint --no-audio
+./target/qcic_story --render target/qcic-story.mp4 --size 640x360 --scale 1 --fps 24
+```
+
+- It runs on a Mac only: it uses the system's Avenir Next, Georgia and Menlo
+- The letters Q, C and I are outlines from EB Garamond (SIL Open Font License)
+- Not in it yet: checksums of archives, the "unverifiable" gray state
 
 Rules from QCIC's own glossary:
 
