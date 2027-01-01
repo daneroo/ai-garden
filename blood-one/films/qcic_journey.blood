@@ -1120,11 +1120,14 @@ priv fn emblem(kind: u64) -> bloodshot.Mesh3D {
     m
 }
 
-/// A piece of a sphere around +x: a wave front, for broadcasts.
+/// The arcs of prosodio's logo open 48 degrees to each side.
+priv const SWEEP: f32 = 0.8377580
+
+/// Such an arc, spun around its axis: a wave front, for broadcasts.
 priv fn front() -> bloodshot.Mesh3D {
     let m = bloodshot.Mesh3D {}
     for i in 0..=40u64 {
-        let a = TAU * 0.145 * i.to_f32() / 40.0
+        let a = SWEEP * i.to_f32() / 40.0
         for j in 0..=72u64 {
             let b = TAU * j.to_f32() / 72.0
             let n = v(std.f32.cos(a), std.f32.sin(a) * std.f32.cos(b), std.f32.sin(a) * std.f32.sin(b))
@@ -1138,7 +1141,7 @@ priv fn front() -> bloodshot.Mesh3D {
 /// Its metal edge.
 priv fn front_rim() -> bloodshot.Mesh3D {
     let m = bloodshot.Mesh3D {}
-    let (c, d) = (std.f32.cos(TAU * 0.145), std.f32.sin(TAU * 0.145))
+    let (c, d) = (std.f32.cos(SWEEP), std.f32.sin(SWEEP))
     for i in 0..=72u64 {
         let b = TAU * i.to_f32() / 72.0
         let side = v(0.0, std.f32.cos(b), std.f32.sin(b))
@@ -1290,8 +1293,7 @@ priv const HEART: bloodshot.V3 = bloodshot.V3 { x: 0.089633, y: 0.116667, z: 0.0
 priv fn wave(ring: u64, thick: f32) -> bloodshot.Mesh3D {
     let m = bloodshot.Mesh3D {}
     let u: f32 = 1.0 / 60.0
-    let sweep = 48.0 * TAU / 360.0
-    add_arc(mut m, HEART, (9.0 + ring.to_f32() * 12.6) * u, 0.0 - sweep, sweep, thick * u)
+    add_arc(mut m, HEART, (9.0 + ring.to_f32() * 12.6) * u, 0.0 - SWEEP, SWEEP, thick * u)
     m
 }
 
