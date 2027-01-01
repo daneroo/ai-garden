@@ -78,8 +78,8 @@ line stays.
 
 ## 7. The eye (66 to 77 s)
 
-The ribbons grow around the domes, which become the iris. We fall back, the ring
-breathes, and the letters thread through it.
+The ribbons grow around the domes, which become the iris. We fall back and the ring
+breathes. The letters come to stand in front of it, then crumble away. Only the eye
+is left, and it looks at us.
 
-- end.question: Who watches the watchers?
-- end.answer: This does.
+- end: …l’œil était dans la tombe et regardait…

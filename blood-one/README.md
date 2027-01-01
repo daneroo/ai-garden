@@ -21,7 +21,8 @@ A [Blood](https://github.com/anomalyco/blood) workspace, for trying the language
 - [ ] QCIC ring: letters woven through it, starfield, scrollwork
 - [ ] QCIC icon: the wide-band ring at Earth's tilt (`half_width=0.15 edge=0.034
       view=23.44`) for 64 px and up. 32 px is a stretch: needs a flat version
-- [ ] QCIC explainer: first draft is done, now tweak the script (see [Explainer](#explainer))
+- [ ] QCIC explainer: watch the whole film for pacing and sound, then tweak the
+      script (see [Explainer](#explainer))
 - [ ] One shared theme for QCIC, Scrobblecast and prosodio. Agree on one short list
       of color names first, then move one site at a time
   - Dark: midnight `#0c1628`, the ring's blue, one warm metal accent
@@ -129,3 +130,18 @@ Rules from QCIC's own glossary:
 - The alarm color appears only for a live problem, never on a healthy page
 - Copies converge or diverge: no vote on which one is right
 - When the network is down the answer is "unverifiable", drawn gray, not broken
+
+### Picking this up
+
+For whoever continues, person or AI:
+
+- Read Blood's own skill first: `~/.blood/default/share/skill/`. The language is new
+- `films/` is the source. `scratch/` is git-ignored: copy the film in, then build
+- Before a commit: `blood check`, `blood lint` and the film's `--lint`, all clean
+- Look at one moment: `--still out.png --at 72s` (times need a unit).
+  Try a setting without a rebuild: `--set letters=0.8`
+- Render only one part: `--from 69s --to 77s`
+- One render at a time: they share the GPU. The whole draft takes over ten minutes
+- An opaque material with emission turns flat: brighten its color instead
+- Ending, decided: the letters stand in front of the ring at size 0.9, crumble, and
+  only the eye is left, with Hugo's line in French. No translation there, on purpose

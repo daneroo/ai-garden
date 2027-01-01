@@ -215,12 +215,44 @@ priv fn letter_edge(path: str, wide: f32) -> bloodshot.Mesh3D fails { bloodshot.
             for j in 0..=12u64 {
                 let turn = TAU * j.to_f32() / 12.0
                 let out = side.mul(std.f32.cos(turn)).add(v(0.0, 0.0, std.f32.sin(turn)))
-                m.vertex(here.add(out.mul(EDGE * 1.1)), out, 0.0, 0.0)
+                m.vertex(here.add(out.mul(EDGE * 1.1)), out, here.x, here.y)
             }
         }
         grid(mut m, base, n, 12, false)
     }
     m
+}
+
+priv const DUST: u32 = 256u32
+
+/// Random blotches with fine grain on top. Surfaces crumble where it is darkest first.
+priv fn dust_pixels() -> Vec<u8> {
+    let n = DUST.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(n * n * 4)
+    for y in 0..n {
+        for x in 0..n {
+            let level = 0.55 * patch(x, y, 32) + 0.25 * patch(x, y, 8) + 0.20 * chance(y * n + x, 9)
+            // Spread the middle out, so the crumbling keeps an even pace.
+            let value = (ui.clamp01((level - 0.18) / 0.64) * 255.0).to_u8()
+            for _ in 0..3u64 { out.push(value) }
+            out.push(255u8)
+        }
+    }
+    out
+}
+
+/// Smooth random values, one per `cell` pixels, that repeat every DUST pixels.
+priv fn patch(x: u64, y: u64, cell: u64) -> f32 {
+    let across = DUST.to_u64() / cell
+    let corner = [
+        chance((y / cell) * across + x / cell, cell)
+        chance((y / cell) * across + (x / cell + 1) % across, cell)
+        chance(((y / cell + 1) % across) * across + x / cell, cell)
+        chance(((y / cell + 1) % across) * across + (x / cell + 1) % across, cell)
+    ]
+    let fx = ease((x % cell).to_f32() / cell.to_f32())
+    let fy = ease((y % cell).to_f32() / cell.to_f32())
+    mix(mix(corner[0], corner[1], fx), mix(corner[2], corner[3], fx), fy)
 }
 
 priv fn backdrop() -> bloodshot.Mesh3D {
@@ -267,7 +299,9 @@ pub struct Story {
     /// How wide the four initials of the motto are at 72 points.
     priv initials: [f32; 4]
     priv last_line: f32
-    priv closing: [f32; 2]
+    priv letter_size: f32
+    priv dust: bloodshot.Map3D
+    priv closing: f32
 }
 
 priv fn nth(id: bloodshot.MeshId, i: u64) -> bloodshot.MeshId { bloodshot.MeshId { index: id.index + i.to_u32() } }
@@ -473,17 +507,27 @@ priv fn prosodio(r: Story, now: f32, mut stage: bloodshot.Stage) {
     }
 }
 
-/// Q, C, I, C threaded through the ring, as in the original artwork.
+/// Q, C, I, C stand in front of the ring. Then they crumble, and only the eye is left.
 priv fn letters(r: Story, now: f32, mut stage: bloodshot.Stage) {
     let places = [(0u64, -1.66f32), (1u64, -0.20f32), (2u64, 0.83f32), (1u64, 1.86f32)]
     for i in 0..4u64 {
         let (shape, x) = places[i]
-        let u = from_to(now, 69.4 + i.to_f32() * 0.35, 71.0 + i.to_f32() * 0.35)
-        if u <= 0.01 { continue }
-        let at = bloodshot.Transform3D.at(v(x * 0.92, FINAL_UP, mix(-1.6, 0.32, u)))
-        let sized = at.compose(bloodshot.Transform3D {}.scaled(0.9 * u, 0.9 * u, 1.0))
-        stage.scene3d.instance(nth(r.letters, shape), sized, enamel())
-        stage.scene3d.instance(nth(r.letters, shape + 3), sized, metal(0.7))
+        let u = from_to(now, 69.4 + i.to_f32() * 0.2, 70.8 + i.to_f32() * 0.2)
+        let crumbled = ui.clamp01((now - 72.9 - i.to_f32() * 0.15) / 1.5)
+        if u <= 0.01 || crumbled >= 1.0 { continue }
+        let size = r.letter_size * u
+        let at = bloodshot.Transform3D.at(v((x * 1.02 - 0.05) * r.letter_size, FINAL_UP, mix(2.4, 0.95, u)))
+            .compose(bloodshot.Transform3D {}.scaled(size, size, 1.0))
+        let face = enamel()
+        let rim = metal(0.7)
+        if crumbled > 0.0 {
+            face.alpha_map = r.dust
+            face.alpha_cutoff = 0.02 + 0.98 * crumbled
+            rim.alpha_map = r.dust
+            rim.alpha_cutoff = 0.02 + 0.98 * crumbled
+        }
+        stage.scene3d.instance(nth(r.letters, shape), at, face)
+        stage.scene3d.instance(nth(r.letters, shape + 3), at, rim)
     }
 }
 
@@ -494,8 +538,8 @@ priv fn read_script(path: str) -> Map<str, str> needs { std.sys.Fs } fails { blo
     let text = try { std.sys.Fs.read_text(path)? } catch { _e => fail bloodshot.err(.InvalidInput, "cannot read the script at $path") }
     let out: Map<str, str> = Map.new()
     for line in text.lines() {
-        if !line.starts_with("- ") { continue }
-        let parts = try { line[2..line.len()].split_once(": ")? } catch { _e => continue }
+        if !line.starts_with("- ") || !line.contains(": ") { continue }
+        let parts = try { line[2..line.len()].split_once(": ")? } catch { _e => fail bloodshot.err(.InvalidInput, "cannot read the script line: $line") }
         out.insert(parts.before.trim(), parts.after.trim())
     }
     out
@@ -532,9 +576,7 @@ priv fn words(r: Story, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut s
     note(r, mut view, mut stage, "cast", 2, now, 45.0, 54.6)
     fingerprints(r, now, mut view, mut stage)
     poem(r, now, mut view, mut stage)
-    let ask = during(now, 72.2, 73.0, 76.0, 76.7) * (1.0 - from_to(now, 73.9, 74.2))
-    say(mut view, mut stage, "end.q", line_of(r.script, "end.question"), 480.0 - r.closing[0] * 0.5, 488.0, 24.0, SANS, MIST, ask)
-    say(mut view, mut stage, "end.a", line_of(r.script, "end.answer"), 480.0 - r.closing[1] * 0.5, 488.0, 24.0, SANS_BOLD, WHITE, during(now, 74.2, 74.6, 76.0, 76.7))
+    say(mut view, mut stage, "end", line_of(r.script, "end"), 480.0 - r.closing * 0.5, 484.0, 28.0, SERIF, WHITE, during(now, 74.0, 74.8, 76.1, 76.8))
 }
 
 /// Four words, one by one. Then only their first letters stay, and close up into the name.
@@ -618,7 +660,7 @@ priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails 
     let notes = [146.83f64, 174.61, 220.0, 293.66]
     for i in 0..4u64 {
         track.chime(at(0.5 + i.to_f32() * 0.75), notes[i], 1600.0, 0.3, 0.0, 0.30)
-        track.chime(at(70.2 + i.to_f32() * 0.35), notes[i], 2600.0, 0.3, 0.0, 0.34)
+        track.chime(at(70.0 + i.to_f32() * 0.2), notes[i], 2600.0, 0.3, 0.0, 0.34)
         track.chime(at(spoken(i)), notes[3 - i] * 2.0, 1500.0, 0.2, 0.2, 0.16)
     }
     track.sweep(at(11.0), 3600.0, 900.0, 160.0, 1.2, 0.0, 0.3, 0.10)
@@ -635,6 +677,7 @@ priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails 
     for i in 0..3u64 { track.chime(at(47.2 + i.to_f32() * 0.7), if i == 2 { 311.13 } else { 293.66 }, 900.0, 0.2, 0.3, 0.20) }
     for f in [293.66f64, 440.0, 587.33] { track.chime(at(51.2), f, 2200.0, 0.2, 0.3, 0.16) }
     track.sweep(at(65.0), 4200.0, 700.0, 110.0, 1.0, 0.0, 0.0, 0.14)
+    track.sweep(at(72.9), 1900.0, 2400.0, 300.0, 0.9, 0.0, 0.0, 0.08)
     track.chime(at(74.2), 73.42, 2600.0, 0.4, 0.0, 0.40)
     bloodshot.write_wav_i16(path, track.master_clean(-22.0, -2.5))?
     bloodshot.AudioClip.single(path)
@@ -656,7 +699,7 @@ priv fn initial_width(script: Map<str, str>, name: str) -> f32 needs { bloodshot
     bloodshot.exact_advance(first, 72.0, SANS_BOLD)
 }
 
-priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Story> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+priv fn build_scene(wav: Option<str>, letter_size: f32) -> bloodshot.Scene<Story> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
     let script = read_script("../../films/qcic_story.md")?
     // Widths are measured here, before the film opens its fonts.
     let avenir = "/System/Library/Fonts/Avenir Next.ttc"
@@ -680,6 +723,7 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Story> needs { std.sys.
     let _ = g.add(letter_edge(LETTER_C, 71.0)?)
     let _ = g.add(letter_edge(LETTER_I, 34.0)?)
     let ribbons = nth(letters, 6)
+    let dust = g.image(DUST, DUST, dust_pixels())?
     for i in 1..=GROWTH {
         let length = TAU * i.to_f32() / GROWTH.to_f32()
         let _ = g.add(bands(length))
@@ -704,8 +748,8 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Story> needs { std.sys.
                 initial_width(script, "motto.4")
             ]
             last_line: bloodshot.exact_advance(line_of(script, "poem.4"), 31.0, SERIF)
-            closing: [bloodshot.exact_advance(line_of(script, "end.question"), 24.0, SANS), bloodshot.exact_advance(line_of(script, "end.answer"), 24.0, SANS_BOLD)]
-            script: move script
+            closing: bloodshot.exact_advance(line_of(script, "end"), 28.0, SERIF)
+            script: move script, letter_size, dust
         }
         auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path)?] } else { [] }
     }
@@ -716,9 +760,12 @@ pub fn main() -> u8 {
         let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
         try {
             params.apply_cli_overrides()?
+            let size = params.float(bloodshot.FloatParam {
+                name: "letters", domain: .Look, initial: 0.9, min: 0.2, max: 1.2, help: "Size of the closing letters"
+            })?
             let .Some(opts) = params.finish()? else { return 0u8 }
             let wav: Option<str> = if opts.uses_audio() { .Some("target/qcic_story.wav") } else { .None }
-            bloodshot.run_scene_cli(build_scene(wav)?, opts)
+            bloodshot.run_scene_cli(build_scene(wav, size.to_f32())?, opts)
         } catch {
             e => { std.sys.Stdio.eprintln("QCIC story: ${e.detail}"); 1u8 }
         }
