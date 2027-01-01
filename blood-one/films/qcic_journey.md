@@ -69,15 +69,20 @@ an event leaves as a sphere: we follow that one.
 
 ## 4. ted1k
 
-The app: the power dial and a day of power. The curve is invented.
-What QCIC watches: missing seconds.
+The ball opens into the logo: a ripple, with the rust sphere above it, like the dot of an
+i. Blue runs outward, copper runs inward. The ripple folds like a hand fan into the two
+waves of iMetrical, which run at each other, and together they become the graph.
+
+The app: the power dial and a day of power. The curve and the numbers are invented.
+One tick for each reading. What QCIC watches: missing seconds. Three ticks are silent.
 
 - ted1k: ted1k
 - ted1k.1: The electric meter,
 - ted1k.2: every second since 2007.
-- ted1k.samples: 86397
-- ted1k.nines: 0.99997
-- ted1k.missing: 3
+- ted1k.label.1: Power, W
+- ted1k.label.2: Nines
+- ted1k.label.3: Missing
+- ted1k.label.4: Samples
 - ted1k.watch: 3 seconds missing today
 
 ## 5. Scrobblecast

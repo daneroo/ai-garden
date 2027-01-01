@@ -8,7 +8,7 @@ namespace bloodshot.qcic_journey
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 
 priv const TAU: f32 = 6.2831853
-priv const LENGTH_S: f32 = 57.0
+priv const LENGTH_S: f32 = 78.0
 /// Stage points in one unit of the 3D world, on the plane of the text.
 priv const UNIT: f32 = 171.42857
 priv const EDGE: f32 = 0.02
@@ -17,6 +17,7 @@ priv const ROMAN: u8 = 16u8
 priv const ITALIC: u8 = 17u8
 priv const CAPTION: u8 = 18u8
 priv const WHITE: ui.Color = ui.Color.srgb(236u8, 240u8, 248u8, 1.0)
+priv const RUST: ui.Color = ui.Color.srgb(214u8, 112u8, 62u8, 1.0)
 priv const MIST: ui.Color = ui.Color.srgb(160u8, 174u8, 204u8, 1.0)
 
 // ---- time ---------------------------------------------------------------
@@ -206,6 +207,14 @@ priv fn rest(shape: Shape, pieces: u64, cols: u64, two_faced: bool) -> bloodshot
     m
 }
 
+/// The same for other shapes: the first `outward` pieces face one way, the rest the other.
+priv fn sheet(shape: Shape, pieces: u64, rows: u64, cols: u64, outward: u64) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for p in shape.vertices { m.vertex(p.point, p.normal, 0.0, 0.0) }
+    for i in 0..pieces { grid(mut m, i * (rows + 1) * (cols + 1), rows, cols, i < outward) }
+    m
+}
+
 // ---- letters ------------------------------------------------------------
 
 
@@ -345,6 +354,17 @@ pub struct Journey {
     priv ball: bloodshot.MeshId
     priv wires: bloodshot.DynamicMesh3D
     priv bands: bloodshot.DynamicMesh3D
+    priv ripple: bloodshot.DynamicMesh3D
+    priv hoops: bloodshot.DynamicMesh3D
+    priv slow: bloodshot.DynamicMesh3D
+    priv quick: bloodshot.DynamicMesh3D
+    priv area: bloodshot.DynamicMesh3D
+    priv tile: bloodshot.MeshId
+    priv board: bloodshot.MeshId
+    /// The dial, then its reading.
+    priv dial: bloodshot.MeshId
+    /// Width of each centered text, at 100 points.
+    priv wide: Map<str, f32>
 }
 
 priv fn nth(id: bloodshot.MeshId, i: u64) -> bloodshot.MeshId { bloodshot.MeshId { index: id.index + i.to_u32() } }
@@ -361,8 +381,10 @@ impl bloodshot.Painter for Journey {
             dots(r, now, mut stage)
             network(r, now, mut stage)
             messages(r, now, mut stage)
+            ted1k(r, now, mut view, mut stage)
             note(r, mut view, mut stage, "tailscale", now, 25.2, 30.6)
-            note(r, mut view, mut stage, "nats", now, 34.0, 45.6)
+            note(r, mut view, mut stage, "nats", now, 34.0, 45.4)
+            note(r, mut view, mut stage, "ted1k", now, TED + 4.0, TED + 18.2)
         }
     }
 }
@@ -376,7 +398,7 @@ priv fn light(r: Journey, now: f32, mut stage: bloodshot.Stage) {
         environment: v(0.010, 0.016, 0.034), exposure: 0.02 + 1.18 * lit
     })
     if now < SHRINK { stage.scene3d.instance(r.plate, bloodshot.Transform3D.at(v(0.0, 0.0, PLATE)).compose(bloodshot.Transform3D {}.scaled(6.0, 4.0, 1.0)), midnight(false)) }
-    else { stage.scene3d.instance(r.plate, bloodshot.Transform3D.at(v(0.0, 0.0, -3.2)).compose(bloodshot.Transform3D {}.scaled(16.0, 9.0, 1.0)), bloodshot.Material3D { albedo: v(0.005, 0.013, 0.038), roughness: 0.9 }) }
+    else { stage.scene3d.instance(r.plate, bloodshot.Transform3D.at(v(0.0, 0.0, mix(-3.2, SURFACE, risen(now)))).compose(bloodshot.Transform3D {}.scaled(16.0, 9.0, 1.0)), bloodshot.Material3D { albedo: v(0.005, 0.013, 0.038), roughness: 0.9 }) }
     let up = v(0.0, 1.0, 0.0)
     let middle = v(0.0, 0.0, 0.0)
     stage.scene3d.area_light(r.card, v(-3.6, 3.9, 4.6), middle, up, 2.6, 2.6, v(230.0, 186.0, 136.0))
@@ -585,7 +607,7 @@ priv fn dots(r: Journey, now: f32, mut stage: bloodshot.Stage) {
         let home = strand(m, app, 0, 0.0).point().add(strand(m, app, 1, 0.0).point()).mul(0.5)
         let at = grid_place(dot, now).mul(1.0 - u).add(net.point(home).mul(u))
         let rust = if lit(dot) { from_to(now, 24.4, 26.2) * (1.0 - from_to(now, 31.0, 32.6)) } else { 0.0 }
-        ball(r, at, DOT * k * std.f32.pow(left, 0.3333) * (1.0 + 0.30 * heard(app, now)), surface, rust, mut stage)
+        ball(r, at, DOT * k * std.f32.pow(left, 0.3333) * (1.0 + 0.30 * heard(app, now)) * (if app == 0 { 1.0 - ripple_shown(now) } else { 1.0 }), surface, rust, mut stage)
     }
     // The eighth is NATS. It swells, and breaks up into messages.
     let swell = from_to(now, 35.0, 36.0)
@@ -600,23 +622,48 @@ priv fn dots(r: Journey, now: f32, mut stage: bloodshot.Stage) {
 
 priv const BURST: f32 = 36.0
 priv const NATS_HOME: bloodshot.V3 = bloodshot.V3 { x: 0.0, y: 0.0, z: 0.62 }
-/// The winding starts here. The visits to the apps will come before it.
-priv const WIND: f32 = 47.0
+/// The winding starts here, after the visits.
+priv const WIND: f32 = 68.0
 /// Size and height of the ring at the end.
 priv const FINAL: f32 = 0.88
 priv const FINAL_UP: f32 = 0.10
 
 /// The network leans back and turns slowly. The ring stands up in the middle, and breathes.
-priv fn network_pose(now: f32) -> bloodshot.Transform3D {
+priv fn whole_pose(now: f32) -> bloodshot.Transform3D {
     let t = now - WIND
     let upright = from_to(t, -0.4, 4.6)
     let lean = mix(56.0, 0.0, upright) - EARTH_TILT * 0.5 * from_to(t, 5.6, 7.6)
-    let turn = mix(0.16 * (now - 31.5), 2.8 + (t - 2.0) * 0.18, upright)
+    let turn = mix(carousel(now), FACING + 0.5 + (t - 2.0) * 0.18, upright)
     let size = mix(0.80, FINAL, upright)
     bloodshot.Transform3D.at(v(mix(ASIDE, 0.0, from_to(t, -1.2, 2.6)), FINAL_UP * upright, 0.0))
         .compose(bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), 0.0 - lean * TAU / 360.0))
         .compose(bloodshot.Transform3D {}.scaled(size, size, size))
         .compose(bloodshot.transform_axis_angle(v(0.0, 0.0, 1.0), turn))
+}
+
+/// The turn that brings app 0 to the front.
+priv const FACING: f32 = 4.712389
+/// The network turns slowly, and stops with the app we visit in front.
+priv fn carousel(now: f32) -> f32 {
+    let drifting = 0.16 * (now - 31.5)
+    let after = FACING + 0.16 * std.f32.max(now - TED - 20.0, 0.0)
+    mix(drifting, after, from_to(now, TED - 1.0, TED + 2.2))
+}
+
+/// Where a visited app ends up: close to us, on the right.
+priv const CLOSE: bloodshot.V3 = bloodshot.V3 { x: 0.98, y: 0.02, z: 0.95 }
+
+/// The network as we see it: the whole of it, or from close to one app.
+priv fn network_pose(now: f32) -> bloodshot.Transform3D {
+    let whole = whole_pose(now)
+    let near = during(now, TED + 0.6, TED + 3.2, TED + 18.4, TED + 20.8)
+    if near <= 0.0 { return whole }
+    let app = whole.point(on_wire(0, 1, 0.0).point())
+    // As the background rises to carry a screen, the network sinks under it.
+    let goal = app.mul(1.0 - near).add(CLOSE.mul(near)).sub(v(0.0, 0.0, 3.0 * risen(now)))
+    let size = std.f32.exp(1.45 * near)
+    bloodshot.Transform3D.at(goal).compose(bloodshot.Transform3D {}.scaled(size, size, size))
+        .compose(bloodshot.Transform3D.at(app.mul(-1.0))).compose(whole)
 }
 
 priv fn network(r: Journey, now: f32, mut stage: bloodshot.Stage) {
@@ -687,6 +734,242 @@ priv fn note(r: Journey, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: blo
     }
 }
 
+// ---- 4. ted1k: two waves that meet, and a day of power -------------------
+
+priv const TED: f32 = 45.6
+/// How far forward the background comes, to carry a screen.
+priv const SURFACE: f32 = 0.30
+priv fn risen(now: f32) -> f32 { during(now, TED + 2.4, TED + 4.0, TED + 17.9, TED + 19.4) }
+
+/// The wave packet of iMetrical: two waves that run at each other under one envelope.
+/// `p` is their phase, and every half turn of it they are back where they began.
+priv const PACKET: f32 = 1.68
+priv fn phase(now: f32) -> f32 { 0.1 * (now - TED) }
+priv fn slow_wave(x: f32, p: f32) -> f32 { std.f32.exp(0.0 - x * x) * std.f32.cos(TAU * x / PACKET - 2.0 * TAU * p) }
+priv fn quick_wave(x: f32, p: f32) -> f32 { std.f32.exp(0.0 - x * x) * std.f32.sin(2.0 * TAU * x / PACKET + 4.0 * TAU * p) }
+
+/// In the round: the blue wave runs outward, and thins out as it spreads, like a Bessel wave.
+priv const RIM: f32 = 1.42
+priv const WAVE: f32 = 0.74
+priv const TALL: f32 = 0.46
+/// Stretches the packet over the width of the ripple.
+priv const SPREAD: f32 = 0.617
+priv fn ripple_height(x: f32, p: f32) -> f32 {
+    let soft = std.f32.sqrt(x * x + 0.012) - 0.1095
+    TALL * std.f32.exp(-0.75 * x * x) / std.f32.sqrt(1.0 + 1.6 * x) * std.f32.cos(TAU * soft / WAVE - 2.0 * TAU * p)
+}
+
+/// Height of the logo at `x` from its middle, to the right (`way` 1) or the left (-1).
+priv fn profile(way: f32, x: f32, p: f32, fold: f32) -> f32 { mix(ripple_height(x.abs(), p), TALL * slow_wave(way * x / SPREAD, p), fold) }
+
+/// The ripple, as two half discs. When it folds, each closes like a hand fan onto its own
+/// half of the straight wave.
+priv fn ripple(p: f32, fold: f32) -> Shape {
+    let out: Vec<bloodshot.PatchVertex> = []
+    for face in 0..2u64 {
+        let up: f32 = if face == 0 { 1.0 } else { -1.0 }
+        for half in 0..2u64 {
+            let way: f32 = if half == 0 { 1.0 } else { -1.0 }
+            for i in 0..=RIPPLE_ROWS {
+                let x = RIM * i.to_f32() / RIPPLE_ROWS.to_f32()
+                let high = profile(way, x, p, fold)
+                let slope = (profile(way, x + 0.003, p, fold) - profile(way, x - 0.003, p, fold)) / 0.006
+                for j in 0..=RIPPLE_COLS {
+                    let a = TAU * 0.25 * (2.0 * j.to_f32() / RIPPLE_COLS.to_f32() - 1.0) * (1.0 - 0.995 * fold)
+                    let (c, d) = (way * std.f32.cos(a), way * std.f32.sin(a))
+                    let n = v(0.0 - slope * c, 1.0, 0.0 - slope * d).unit().mul(up)
+                    out.push(bloodshot.PatchVertex { point: v(x * c, high, x * d).add(n.mul(0.006)), normal: n })
+                }
+            }
+        }
+    }
+    Shape { vertices: move out }
+}
+priv const RIPPLE_ROWS: u64 = 120
+priv const RIPPLE_COLS: u64 = 48
+
+/// The copper wave runs inward: hoops that ride over the blue, twice as many of them.
+priv fn hoops(p: f32, fold: f32) -> Shape {
+    let out: Vec<bloodshot.PatchVertex> = []
+    for n in 0..5u64 {
+        let x = if n == 4 { RIM } else { std.f32.max(0.5 * WAVE * (n.to_f32() + 1.0 - fract(4.0 * p)), 0.002) }
+        let thick = if n == 4 { 0.024 } else { 0.026 * ease(x / 0.16) * ease((RIM - x) / 0.20) }
+        let radius = std.f32.max(thick * (1.0 - fold), 0.0004)
+        for i in 0..=HOOP_ROWS {
+            let a = TAU * i.to_f32() / HOOP_ROWS.to_f32()
+            let side = v(std.f32.cos(a), 0.0, std.f32.sin(a))
+            for j in 0..=SIDES {
+                let turn = TAU * j.to_f32() / SIDES.to_f32()
+                let normal = side.mul(std.f32.cos(turn)).add(v(0.0, std.f32.sin(turn), 0.0))
+                out.push(bloodshot.PatchVertex { point: side.mul(x).add(v(0.0, ripple_height(x, p) + 0.008, 0.0)).add(normal.mul(radius)), normal })
+            }
+        }
+    }
+    Shape { vertices: move out }
+}
+priv const HOOP_ROWS: u64 = 128
+
+priv fn bump(x: f32, from: f32, to: f32, edge: f32) -> f32 { from_to(x, from, from + edge) * (1.0 - from_to(x, to, to + edge)) }
+/// An invented day of power, from 0 to 1: a base load, a heater that comes and goes, a dryer.
+priv fn power(x: f32) -> f32 {
+    let busy = bump(x, 0.0, 0.16, 0.004) * (0.10 * (0.5 + 0.5 * std.f32.sin(x * 900.0)))
+    let heat = 0.46 * (bump(x, 0.075, 0.115, 0.003) + bump(x, 0.31, 0.345, 0.003) + bump(x, 0.545, 0.60, 0.003) + bump(x, 0.765, 0.81, 0.003) + bump(x, 0.975, 1.2, 0.003))
+    let dryer = 0.34 * bump(x, 0.572, 0.588, 0.003)
+    0.10 + busy + heat + dryer + 0.012 * std.f32.sin(x * 61.0) + 0.010 * std.f32.sin(x * 173.0)
+}
+
+/// The missing seconds: a gap that grows by one each time a reading does not come.
+priv const GAP: f32 = 0.685
+priv fn miss(i: u64) -> f32 { TED + 13.5 + 0.5 * i.to_f32() }
+priv fn missed(now: f32) -> u64 { if now >= miss(2) { 3 } else if now >= miss(1) { 2 } else if now >= miss(0) { 1 } else { 0 } }
+priv fn is_missing(x: f32, now: f32) -> bool { let n = missed(now); n > 0 && x > GAP && x < GAP + 0.016 * n.to_f32() }
+
+/// A point of the stage, in the world, `z` in front of the text's own plane.
+priv fn on_stage(x: f32, y: f32, z: f32) -> bloodshot.V3 { v((x - 480.0) / UNIT, (270.0 - y) / UNIT, 0.0).mul((9.0 - z) / 9.0).add(v(0.0, 0.0, z)) }
+
+/// How far the logo has folded into a line, and how far the line has become the graph.
+priv fn folded(now: f32) -> f32 { during(now, TED + 7.4, TED + 8.8, TED + 17.6, TED + 18.6) }
+priv fn charted(now: f32) -> f32 { during(now, TED + 10.2, TED + 11.8, TED + 16.8, TED + 17.8) }
+priv fn ripple_shown(now: f32) -> f32 { during(now, TED + 2.8, TED + 4.2, TED + 18.4, TED + 19.6) }
+
+priv const LINE: u64 = 560
+/// The two waves as lines, `kind` 0 the slow blue one and 1 the quick copper one. Both become the graph.
+priv fn on_line(kind: u64, x: f32, now: f32, chart: f32) -> bloodshot.V3 {
+    let p = phase(now)
+    let across = 2.0 * x - 1.0
+    let y = TALL * (if kind == 0 { slow_wave(across * RIM / SPREAD, p) } else { quick_wave(across * RIM / SPREAD, p) * from_to(now, TED + 8.2, TED + 9.4) })
+    let wave = CLOSE.add(v(across * RIM, y, 0.0).mul(LOGO))
+    let graph = on_stage(412.0 + 468.0 * x, 428.0 - 186.0 * power(x), SURFACE + 0.115 + 0.02 * kind.to_f32())
+    wave.mul(1.0 - chart).add(graph.mul(chart))
+}
+priv const LOGO: f32 = 0.74
+
+priv fn line(kind: u64, now: f32) -> Shape {
+    let chart = charted(now)
+    let out: Vec<bloodshot.PatchVertex> = Vec.with_capacity((LINE + 1) * (SIDES + 1))
+    let thick = mix(if kind == 0 { 0.030 } else { 0.026 }, if kind == 0 { 0.004 } else { 0.0095 }, chart) * from_to(now, TED + 7.9, TED + 8.8) * (1.0 - from_to(now, TED + 17.8, TED + 18.5))
+    for i in 0..=LINE {
+        let x = i.to_f32() / LINE.to_f32()
+        let here = on_line(kind, x, now, chart)
+        let along = on_line(kind, x + 0.0009, now, chart).sub(on_line(kind, x - 0.0009, now, chart)).unit()
+        let side = along.cross(v(0.0, 0.0, 1.0)).unit()
+        let front = side.cross(along)
+        let radius = if is_missing(x, now) { 0.0003 } else { std.f32.max(thick, 0.0003) }
+        for j in 0..=SIDES {
+            let turn = TAU * j.to_f32() / SIDES.to_f32()
+            let normal = side.mul(std.f32.cos(turn)).add(front.mul(std.f32.sin(turn)))
+            out.push(bloodshot.PatchVertex { point: here.add(normal.mul(radius)), normal })
+        }
+    }
+    Shape { vertices: move out }
+}
+
+/// The blue under the graph: it rises to the line once the line is home.
+priv fn area(now: f32) -> Shape {
+    let high = during(now, TED + 11.3, TED + 12.5, TED + 16.4, TED + 17.0)
+    let out: Vec<bloodshot.PatchVertex> = Vec.with_capacity((LINE + 1) * 2)
+    for i in 0..=LINE {
+        let x = i.to_f32() / LINE.to_f32()
+        let top = if is_missing(x, now) { 0.004 } else { std.f32.max(power(x) * high, 0.004) }
+        out.push(bloodshot.PatchVertex { point: on_stage(412.0 + 468.0 * x, 428.0, SURFACE + 0.10), normal: v(0.0, 0.0, 1.0) })
+        out.push(bloodshot.PatchVertex { point: on_stage(412.0 + 468.0 * x, 428.0 - 186.0 * top, SURFACE + 0.10), normal: v(0.0, 0.0, 1.0) })
+    }
+    Shape { vertices: move out }
+}
+
+/// A piece of a ring, for the dial: from 8 o'clock, over the top, for `share` of the way to 4 o'clock.
+priv fn dial_arc(share: f32, thick: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    for i in 0..=96u64 {
+        let a = TAU * (0.60 - 0.70 * share * i.to_f32() / 96.0)
+        let out = v(std.f32.cos(a), std.f32.sin(a), 0.0)
+        for j in 0..=SIDES {
+            let turn = TAU * j.to_f32() / SIDES.to_f32()
+            let normal = out.mul(std.f32.cos(turn)).add(v(0.0, 0.0, std.f32.sin(turn)))
+            m.vertex(out.mul(0.215).add(normal.mul(thick)), normal, 0.0, 0.0)
+        }
+    }
+    grid(mut m, 0, 96, SIDES, false)
+    m
+}
+
+/// Tiles along the top of the screen: their middle, on the stage.
+priv fn tile_x(i: u64) -> f32 { 455.0 + 127.3 * i.to_f32() }
+priv const TILE_Y: f32 = 142.0
+
+priv fn centered(r: Journey, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size: f32, face: u8, ink: ui.Color, shown: f32) {
+    let wide = r.wide.get(text) ?? 50.0
+    say(mut view, mut stage, key, text, x - wide * size * 0.005, y, size, face, ink, shown)
+}
+
+priv const NINES: [str; 4] = ["1.00000", "0.99999", "0.99998", "0.99997"]
+priv const SAMPLES: [str; 4] = ["86400", "86399", "86398", "86397"]
+priv const MISSING: [str; 4] = ["0", "1", "2", "3"]
+priv const WATTS: str = "5090"
+
+priv fn ted1k(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let t_ns = bloodshot.ms((now * 1000.0).to_u64())
+    let p = phase(now)
+    let shown = ripple_shown(now)
+    if shown <= 0.01 { return }
+    let fold = folded(now)
+    let chart = charted(now)
+    // The logo: a ripple, seen from above, then from the side as it folds.
+    if fold < 0.999 {
+        let size = LOGO * shown
+        let at = bloodshot.Transform3D.at(CLOSE).compose(bloodshot.transform_axis_angle(v(1.0, 0.0, 0.0), 0.52 * (1.0 - fold)))
+            .compose(bloodshot.Transform3D {}.scaled(size, size, size))
+        stage.scene3d.dynamic_instance(r.ripple, ripple(p, fold), t_ns, at, enamel())
+        stage.scene3d.dynamic_instance(r.hoops, hoops(p, fold), t_ns, at, metal(0.6))
+    }
+    if fold > 0.3 {
+        stage.scene3d.dynamic_instance(r.slow, line(0, now), t_ns, bloodshot.Transform3D {}, enamel())
+        stage.scene3d.dynamic_instance(r.quick, line(1, now), t_ns, bloodshot.Transform3D {}, metal(0.72))
+    }
+    // The dot of the i. On the graph, it is the reading of this second.
+    let over = CLOSE.add(v(0.0, mix(0.95 + 0.5 * ripple_height(0.0, p), 0.80 + 0.06 * slow_wave(0.0, p), fold), 0.0).mul(LOGO * shown))
+    let dot = over.mul(1.0 - chart).add(on_line(1, 1.0, now, 1.0).mul(chart))
+    ball(r, dot, mix(0.125, 0.030, chart) * shown, enamel(), 1.0, mut stage)
+    screen(r, now, mut view, mut stage)
+}
+
+/// Each part of the screen arrives at its own time, and all of them leave together.
+priv const LEAVE: f32 = TED + 16.9
+priv fn arrived(now: f32, from: f32) -> f32 { during(now, from, from + 0.7, LEAVE, LEAVE + 0.8) }
+
+/// The dashboard: it comes up out of the background, like the letters did.
+priv fn screen(r: Journey, now: f32, mut view: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let n = missed(now)
+    let leave = LEAVE
+    for i in 0..5u64 {
+        let out = arrived(now, TED + 9.6 + 0.14 * i.to_f32())
+        if out <= 0.001 { continue }
+        let (x, y) = if i < 4 { (tile_x(i), TILE_Y) } else { (646.0f32, 328.0f32) }
+        stage.scene3d.instance(if i < 4 { r.tile } else { r.board }, bloodshot.Transform3D.at(on_stage(x, y, SURFACE - 0.052 + 0.10 * out)), midnight(true))
+    }
+    let high = arrived(now, TED + 11.4)
+    if high > 0.001 { stage.scene3d.dynamic_instance(r.area, area(now), bloodshot.ms((now * 1000.0).to_u64()), bloodshot.Transform3D {}, enamel()) }
+    let drawn = arrived(now, TED + 10.6)
+    if drawn > 0.01 {
+        let at = bloodshot.Transform3D.at(on_stage(tile_x(0), TILE_Y + 12.0, SURFACE + 0.03 + 0.07 * drawn))
+        stage.scene3d.instance(r.dial, at, enamel())
+        stage.scene3d.instance(nth(r.dial, 1), at, metal(0.72))
+    }
+    let told = arrived(now, TED + 10.9)
+    for i in 0..4u64 { centered(r, mut view, mut stage, "ted.l$i", line_of(r.script, "ted1k.label.${i + 1}"), tile_x(i), TILE_Y - 50.0, 14.0, ROMAN, MIST, told) }
+    centered(r, mut view, mut stage, "ted.w", WATTS, tile_x(0), TILE_Y - 1.0, 21.0, ROMAN, WHITE, told)
+    centered(r, mut view, mut stage, "ted.n", NINES[n], tile_x(1), TILE_Y - 14.0, 29.0, ROMAN, WHITE, told)
+    centered(r, mut view, mut stage, "ted.m", MISSING[n], tile_x(2), TILE_Y - 27.0, 50.0, ROMAN, if n > 0 { RUST } else { WHITE }, told)
+    centered(r, mut view, mut stage, "ted.s", SAMPLES[n], tile_x(3), TILE_Y - 14.0, 29.0, ROMAN, WHITE, told)
+    // What QCIC watches: a dot for each reading that did not come.
+    for i in 0..n {
+        let t = now - miss(i)
+        let size = 0.026 * ease(t / 0.25) * (1.0 - from_to(now, leave - 0.5, leave))
+        ball(r, on_stage(412.0 + 468.0 * (GAP + 0.024) + 11.0 * (i.to_f32() - 1.0), 372.0, SURFACE + 0.14), size, enamel(), 1.0, mut stage)
+    }
+    centered(r, mut view, mut stage, "ted.watch", line_of(r.script, "ted1k.watch"), 646.0, 462.0, 25.0, ITALIC, RUST, during(now, miss(2) + 0.3, miss(2) + 1.0, leave, leave + 0.7))
+}
+
 // ---- the words ----------------------------------------------------------
 
 /// The script's `- name: text` lines.
@@ -722,6 +1005,10 @@ priv fn line_up(script: Map<str, str>, name: str, count: u64, size: f32, face: u
     let out: Vec<Place> = []
     for p in places { out.push(Place { x: p.x + left, ..p }) }
     out
+}
+
+priv fn measure(mut wide: Map<str, f32>, text: str, face: u8) needs { bloodshot.TextHost } {
+    wide.insert(text.clone(), bloodshot.exact_advance(text, 100.0, face))
 }
 
 // ---- sound --------------------------------------------------------------
@@ -793,6 +1080,18 @@ priv fn soundtrack(path: str) -> bloodshot.AudioClip needs { std.sys.Fs } fails 
         for i in 0..4u64 { track.chime(at(said(round) + HOP + 0.02 * i.to_f32()), note, 700.0, 0.2, 0.3, 0.05) }
         for i in 0..2u64 { track.chime(at(said(round) + 2.0 * HOP + 0.02 * i.to_f32()), note * 2.0, 800.0, 0.2, 0.3, 0.04) }
     }
+    // ted1k: we dive, the waves sound, and then one tick for each reading. Three do not come.
+    track.sweep(at(TED + 0.4), 3000.0, 160.0, 620.0, 1.0, 0.0, 0.3, 0.08)
+    track.chime(at(TED + 3.4), 110.0, 3000.0, 0.4, 0.3, 0.22)
+    track.chime(at(TED + 7.6), 164.81, 2200.0, 0.3, 0.3, 0.14)
+    track.chime(at(TED + 10.4), 220.0, 2200.0, 0.3, 0.3, 0.14)
+    for i in 0..13u64 {
+        let t = TED + 11.0 + 0.5 * i.to_f32()
+        if t > miss(0) - 0.1 && t < miss(2) + 0.1 { continue }
+        track.ticker_tick(at(t), 1.3, 0.30)
+    }
+    track.chime(at(miss(2) + 0.5), 77.78, 2000.0, 0.3, 0.3, 0.22)
+    track.sweep(at(TED + 18.0), 2800.0, 600.0, 160.0, 1.0, 0.3, 0.0, 0.07)
     track.sweep(at(WIND), 5000.0, 160.0, 1100.0, 1.2, 0.0, 0.0, 0.11)
     for f in [73.42f64, 146.83, 220.0, 293.66] { track.chime(at(WIND + 5.6), f, 3600.0, 0.3, 0.0, 0.20) }
     bloodshot.write_wav_i16(path, track.master_clean(-22.0, -2.5))?
@@ -831,9 +1130,24 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
     let done = Moment { now: LENGTH_S }
     let wires = g.add_dynamic_mesh(rest(strands(done), 2 * RIBBONS, SIDES, false), false)?
     let bands = g.add_dynamic_mesh(rest(enamels(done), 2 * RIBBONS, ACROSS, true), false)?
+    let ripple = g.add_dynamic_mesh(sheet(ripple(0.0, 0.0), 4, RIPPLE_ROWS, RIPPLE_COLS, 2), false)?
+    let hoops = g.add_dynamic_mesh(sheet(hoops(0.0, 0.0), 5, HOOP_ROWS, SIDES, 5), false)?
+    let slow = g.add_dynamic_mesh(sheet(line(0, TED + 9.0), 1, LINE, SIDES, 0), false)?
+    let quick = g.add_dynamic_mesh(sheet(line(1, TED + 9.0), 1, LINE, SIDES, 0), false)?
+    let area = g.add_dynamic_mesh(sheet(area(TED + 13.0), 1, LINE, 1, 0), false)?
+    let near = (9.0 - SURFACE) / 9.0 / UNIT
+    let tile = g.add(bloodshot.Mesh3D.slab(v(118.0 * near, 112.0 * near, 0.10), 0.03))
+    let board = g.add(bloodshot.Mesh3D.slab(v(500.0 * near, 236.0 * near, 0.10), 0.03))
+    let dial = g.add(dial_arc(1.0, 0.016))
+    let _ = g.add(dial_arc(0.64, 0.028))
+    let wide: Map<str, f32> = Map.new()
+    for name in ["ted1k.label.1", "ted1k.label.2", "ted1k.label.3", "ted1k.label.4"] { measure(mut wide, line_of(script, name), ROMAN) }
+    for i in 0..4u64 { for text in [NINES[i], SAMPLES[i], MISSING[i]] { measure(mut wide, text, ROMAN) } }
+    measure(mut wide, WATTS, ROMAN)
+    measure(mut wide, line_of(script, "ted1k.watch"), ITALIC)
     let dust = g.image(DUST, DUST, dust_pixels())?
     let seq = bloodshot.Seq.new()
-    for (start, name) in [(0.0f32, "Motto"), (SHRINK, "Tailscale"), (31.0f32, "NATS"), (WIND, "Winding")] {
+    for (start, name) in [(0.0f32, "Motto"), (SHRINK, "Tailscale"), (31.0f32, "NATS"), (TED, "ted1k"), (WIND, "Winding")] {
         seq.seek(at(start))
         let _ = seq.beat(name)
     }
@@ -847,7 +1161,7 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Journey> needs { std.sy
             base: bloodshot.centered_baseline_y(0.0, MOTTO * 16.0 / 13.0, MOTTO, ROMAN)
             source: bloodshot.exact_advance(line_of(script, "latin.source"), 24.0, ROMAN)
             captions: line_up(script, "caption", 4, CC, CAPTION, true)
-            plate, card, w, letters, dust, ball, wires, bands, script: move script
+            plate, card, w, letters, dust, ball, wires, bands, ripple, hoops, slow, quick, area, tile, board, dial, wide, script: move script
         }
         auto_glide: true, audio: if wav is .Some(path) { [soundtrack(path)?] } else { [] }
     }
