@@ -180,9 +180,47 @@ priv fn solid(svg: str, tall: f32, units: f32, depth: f32) -> bloodshot.Mesh3D f
     })?
 }
 
+priv const CAPITAL: f32 = 1.36
+priv const LETTER_DEPTH: f32 = 0.10
+
+priv fn letter_svg(path: str, wide: f32) -> str { "<svg viewBox=\"0 -66 $wide 66\"><path fill=\"#fff\" d=\"$path\"/></svg>" }
+
 /// A capital 1.36 units tall, centered on its own middle.
 priv fn letter(path: str, wide: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
-    solid("<svg viewBox=\"0 -66 $wide 66\"><path fill=\"#fff\" d=\"$path\"/></svg>", 1.36, 66.0, 0.10)?
+    solid(letter_svg(path, wide), CAPITAL, 66.0, LETTER_DEPTH)?
+}
+
+/// The letter's metal edge: a round wire along its outline, like the ribbons' edges.
+priv fn letter_edge(path: str, wide: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    let doc = bloodshot.parse_svg(letter_svg(path, wide))?
+    let m = bloodshot.Mesh3D {}
+    let u = CAPITAL / 66.0
+    let outlines = doc.paths[0].flatten(0.05)?
+    for o in 0..outlines.len() {
+        let points: Vec<bloodshot.V3> = []
+        for p in outlines[o].points {
+            let at = v((p.x - wide * 0.5) * u, (-33.0 - p.y) * u, LETTER_DEPTH * 0.5)
+            // A repeated point has no direction, so drop it.
+            if points.len() > 0 && points[points.len() - 1].distance(at) < 0.0005 { continue }
+            points.push(at)
+        }
+        if points.len() > 1 && points[0].distance(points[points.len() - 1]) < 0.0005 { points.truncate(points.len() - 1) }
+        let n = points.len()
+        if n < 3 { continue }
+        let base = m.positions.len()
+        for i in 0..=n {
+            let here = points[i % n]
+            let along = points[(i + 1) % n].sub(here).unit().add(here.sub(points[(i + n - 1) % n]).unit()).unit()
+            let side = along.cross(v(0.0, 0.0, 1.0)).unit()
+            for j in 0..=12u64 {
+                let turn = TAU * j.to_f32() / 12.0
+                let out = side.mul(std.f32.cos(turn)).add(v(0.0, 0.0, std.f32.sin(turn)))
+                m.vertex(here.add(out.mul(EDGE * 1.1)), out, 0.0, 0.0)
+            }
+        }
+        grid(mut m, base, n, 12, false)
+    }
+    m
 }
 
 priv fn backdrop() -> bloodshot.Mesh3D {
@@ -222,7 +260,7 @@ pub struct Story {
     priv cast: bloodshot.MeshId
     priv pilcrow: bloodshot.MeshId
     priv thin_waves: bloodshot.MeshId
-    /// Three waves, then Q, C and I, then the growing ribbons: bands and edges in turn.
+    /// Three waves, then Q, C and I, then their edges, then the growing ribbons: bands and edges in turn.
     priv waves: bloodshot.MeshId
     priv letters: bloodshot.MeshId
     priv ribbons: bloodshot.MeshId
@@ -443,7 +481,9 @@ priv fn letters(r: Story, now: f32, mut stage: bloodshot.Stage) {
         let u = from_to(now, 69.4 + i.to_f32() * 0.35, 71.0 + i.to_f32() * 0.35)
         if u <= 0.01 { continue }
         let at = bloodshot.Transform3D.at(v(x * 0.92, FINAL_UP, mix(-1.6, 0.32, u)))
-        stage.scene3d.instance(nth(r.letters, shape), at.compose(bloodshot.Transform3D {}.scaled(0.9 * u, 0.9 * u, 1.0)), metal(0.9))
+        let sized = at.compose(bloodshot.Transform3D {}.scaled(0.9 * u, 0.9 * u, 1.0))
+        stage.scene3d.instance(nth(r.letters, shape), sized, enamel())
+        stage.scene3d.instance(nth(r.letters, shape + 3), sized, metal(0.7))
     }
 }
 
@@ -636,7 +676,10 @@ priv fn build_scene(wav: Option<str>) -> bloodshot.Scene<Story> needs { std.sys.
     let letters = g.add(letter(LETTER_Q, 76.3)?)
     let _ = g.add(letter(LETTER_C, 71.0)?)
     let _ = g.add(letter(LETTER_I, 34.0)?)
-    let ribbons = nth(letters, 3)
+    let _ = g.add(letter_edge(LETTER_Q, 76.3)?)
+    let _ = g.add(letter_edge(LETTER_C, 71.0)?)
+    let _ = g.add(letter_edge(LETTER_I, 34.0)?)
+    let ribbons = nth(letters, 6)
     for i in 1..=GROWTH {
         let length = TAU * i.to_f32() / GROWTH.to_f32()
         let _ = g.add(bands(length))

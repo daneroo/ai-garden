@@ -108,16 +108,18 @@ Then delete `blood-one/`.
 
 ## Explainer
 
-The script, scene by scene, is `films/qcic_story.md`. Draft render, about 10 minutes:
+The script, scene by scene, is `films/qcic_story.md`. Draft render:
 
 ```bash
 cd scratch/bloodshot
 cp ../../films/qcic_story.blood src/examples/flagship/
 ./scripts/bloodshot build qcic_story
 ./target/qcic_story --lint --no-audio
-./target/qcic_story --render target/qcic-story.mp4 --size 640x360 --scale 1 --fps 24
+BLOODSHOT_SPP=16 ./target/qcic_story --render target/qcic-story.mp4 --size 960x540 --scale 1 --fps 24 --trace-detail 1
 ```
 
+- The text is laid out on 960x540 points: use `--size 960x540 --scale 1`, or
+  `--size 1920x1080 --scale 2`. Other sizes misplace it
 - It runs on a Mac only: it uses the system's Avenir Next, Georgia and Menlo
 - The letters Q, C and I are outlines from EB Garamond (SIL Open Font License)
 - Not in it yet: checksums of archives, the "unverifiable" gray state
