@@ -27,7 +27,41 @@ audio output capture
   - Save and upload to Eleven Reader
   - Convention rename to _title_-Trimmed.epub
 
-## Capture Eleven Reader audio
+## Capture from Brave on the Mac (no Docker)
+
+Records the sound of Brave only, never the screen. Needs macOS and `swiftc`.
+First used 2027-01-01: _La Conscience_ (Hugo), voice Martin Dupont, 4m45s, no gaps.
+
+- How it works: `brave-grab/grab.swift` uses Apple's ScreenCaptureKit with a
+  filter on one app and `capturesAudio`, and writes a 48 kHz, 24-bit WAV
+- It starts at the first sound and stops after 15 s of silence
+- It is wrapped as a tiny app, so the recording permission covers only that app,
+  not the terminal
+- Everything Brave plays is recorded: pause other tabs, don't mute this one
+
+```bash
+./brave-grab/build.sh
+./brave-grab/record.sh recording.wav
+## 1. Turn on BraveGrab: System Settings > Privacy & Security >
+##    Screen & System Audio Recording (the top list)
+## 2. Wait for the "Glass" chime, then press play in ElevenReader (1.0x)
+
+# Check: silences over 1 s, and dropouts (should only be the silence at the end)
+ffmpeg -hide_banner -i recording.wav -af silencedetect=noise=-55dB:d=1 -f null - 2>&1 | grep silence_
+ffmpeg -hide_banner -i recording.wav -af silencedetect=noise=-120dB:d=0.015 -f null - 2>&1 | grep silence_duration
+
+# Trim the end (last silence_start + 1.5 s) and encode
+ffmpeg -i recording.wav -t <end> -c:a libmp3lame -b:a 192k <title>.mp3
+```
+
+- Clean up: switch BraveGrab off in the same list, or remove it with `-`, and
+  delete `brave-grab/BraveGrab.app`
+- Not tried yet on a whole book:
+  - pass a longer limit, e.g. `record.sh book.wav 15 36000`
+  - a WAV file ends at 4 GB, about 4 h at this quality
+  - keep the Mac awake: `caffeinate -i ./brave-grab/record.sh ...`
+
+## Capture Eleven Reader audio (Docker)
 
 **Working Dir**: `/Volumes/Space/Staging/ElevenReader-Captured-Audio`
 
